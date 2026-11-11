@@ -1,0 +1,91 @@
+# Handoff — Headunit Lab
+
+Context for continuing this work in a Claude Code session that runs on the Mac (with adb, Docker and the
+phones attached). Written at the end of a cloud session; the cloud sandbox had no phones.
+
+## Project
+**Headunit Lab** (formerly HeadunitManager): Kotlin + Compose Multiplatform desktop app and `hlab` CLI that run
+Google's Android Auto **Desktop Head Unit (DHU)** against many adb devices/emulators and drive it (day/night,
+driving restrictions, sensors, GPX routes, voice, screenshots). Repo: `m7mdra/headunitmanager`.
+
+Modules: `core/` (engine, control API, no UI), `app/` (Compose UI, `--headless`), `cli/` (`hlab`, Clikt).
+Packages `com.headunitlab.*`. README has the full feature list and the `hlab` command reference.
+
+## Conventions the owner asked for
+- Commits authored `m7mdra <m7mdra@users.noreply.github.com>`, **no co-author / attribution trailers**.
+- Work on a branch, push, merge into `main` (fast-forward) only when asked.
+- CI (`.github/workflows/installers.yml`) runs on **push to main** and on `v*.*.*` tags only — no per-PR checks.
+- Package with a vendor JDK (Corretto 21), not Homebrew's `openjdk`.
+
+## Branch state
+| Branch | State |
+|---|---|
+| `main` | Everything shipped: rename + icon (A1), engine/CLI, companion session windows, placement, compact UI, CI. |
+| `dhu-container-spike` | **Open experiment** (this file lives here): DHU in a Linux container shown over VNC. Not merged. |
+| `ci-installers`, `ci-merge-trigger` | Leftovers, already in main / superseded. Safe to delete on GitHub. |
+
+## Local setup on the Mac
+- Repo at `~/StudioProjects/HeadunitManager`. App: `./gradlew :app:run`. CLI: `./gradlew :cli:installDist`,
+  PATH → `.../cli/build/install/hlab/bin` (was `.../hum/bin`).
+- `export JAVA_HOME=$(/usr/libexec/java_home -v 21)` (Corretto).
+- Devices seen: `R9AMC1BF8VJ` (Samsung A20s, USB), `ac6a4cf9` (USB), `192.168.100.160:39923`
+  (M2102J20SG, Wi-Fi), `emulator-5554`. macOS 27, Apple Silicon (Mac mini). Docker Desktop installed;
+  TigerVNC Viewer installed (`brew install --cask tigervnc-viewer`).
+
+## The container spike (`docker/dhu/`)
+**Goal:** embed DHU inside the Headunit Lab window. A real DHU window can't be embedded on macOS, and
+screenshot polling (`screenshot` command, even headless `-h`) was rejected as too slow/not controllable.
+Idea: run DHU in a Linux container on a virtual display and stream it with VNC (real input: taps, swipes, keys).
+
+```
+Mac:       adb -s <serial> forward tcp:<port> tcp:5277
+container: socat 127.0.0.1:5277 → host.docker.internal:<port>
+           Xvnc :1 (TigerVNC, VncAuth, password "headunit") → published 127.0.0.1:<vnc>:5900
+           desktop-head-unit --adb=5277 -c /opt/dhu/container.ini  < /tmp/dhu.in (FIFO, never closes)
+```
+Run: `docker/dhu/run.sh <serial> <host-port> <vnc-port>`, view with TigerVNC at `localhost:<vnc-port>`
+(macOS Screen Sharing refuses `localhost`). Commands: `docker exec <c> sh -c 'echo night > /tmp/dhu.in'`.
+
+### Findings so far
+- ✅ DHU 2.1 (Linux x86_64, from `dl.google.com`, preview channel) runs on Debian 12 under **Rosetta** on the Mac.
+- ✅ It **renders** with Mesa software GL inside Xvnc — the VNC viewer shows DHU's "Waiting for phone" screen.
+- ✅ Container → host path works: `socat` reaches `host.docker.internal:<port>`; the Mac's adb forward accepts.
+- ✅ Fixed: DHU quits when stdin hits EOF (exit 0 right after start) → now fed from an open FIFO.
+- ✅ Fixed: macOS Screen Sharing needs a VNC password → VncAuth (`headunit`, `VNC_PASSWORD` to change).
+- ⚠️ **The phone's head unit server accepts one connection per start.** Any probe (the Python version check,
+  a previous DHU, a leftover container) uses it up; afterwards new connections get "connected." but no reply.
+  Both phones showed this. **Restart the server (Android Auto ⋮ → Stop / Start head unit server) right
+  before each connection.**
+- ❓ Not yet seen: a phone actually projecting into the container (blocked by the point above), so
+  touch/swipe behaviour and smoothness under Rosetta + software rendering are **still unknown**.
+
+### Next test (do exactly in this order)
+1. `docker stop hl-dhu-ac6a4cf9-5278` (and any other `hl-dhu-*`); quit Headunit Lab / `hlab engine stop`
+   so nothing else holds a phone's server.
+2. Phone `ac6a4cf9`: Android Auto ⋮ → Stop head unit server → Start head unit server. Keep it unlocked.
+3. `docker start hl-dhu-ac6a4cf9-5278 && docker logs -f hl-dhu-ac6a4cf9-5278 2>&1 | grep -E "connected|Phone reported|SSL|failed"`
+4. Expect `Phone reported protocol version 1.7` and `SSL negotiation finished`; then TigerVNC → `localhost:5902`.
+5. Evaluate: does Android Auto appear, do taps/swipes/drags work, fps/latency vs. the native DHU window,
+   CPU (`docker stats`).
+
+Optional relay check (uses up the server's connection — restart it afterwards):
+```bash
+docker run --rm --platform linux/amd64 --add-host=host.docker.internal:host-gateway --entrypoint sh headunit-lab-dhu -c "printf '\000\003\000\006\000\001\000\001\000\007' | timeout 5 socat - TCP:host.docker.internal:5278 | od -An -tx1"
+```
+Expected reply `00 03 00 08 00 02 00 01 00 07 00 00` (version response, 1.7, OK).
+
+### If it works
+- Embed a VNC client view in the app (e.g. a Java RFB library) per session, replacing the docked DHU window
+  as an optional "embedded mode"; engine manages one container per device (start/stop, ports, `/tmp/dhu.in`
+  for console commands instead of stdin).
+- Consider noVNC/websockify in the image for a browser view.
+- Audio/mic are not forwarded (ALSA has no device in the container).
+
+### If it doesn't (too slow / input broken)
+Keep the current native mode (companion window docked to DHU). The spike branch can be dropped.
+
+## Open items besides the spike
+- The Debian image was only built on the Mac; the cloud sandbox couldn't reach `deb.debian.org` (tested an
+  Ubuntu 24.04 variant there instead).
+- Intel Mac `.dmg` in CI (only Apple Silicon now); code signing/notarization when a Developer ID exists.
+- Optional: rename the GitHub repo to `headunit-lab` (GitHub redirects the old URL).

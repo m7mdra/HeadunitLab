@@ -1,6 +1,7 @@
 # Headunit Lab: Google's Desktop Head Unit in a small Linux container, shown over VNC.
 # DHU for Linux is x86_64 only; on Apple Silicon this runs under Rosetta (Docker Desktop / OrbStack).
-FROM --platform=linux/amd64 debian:bookworm-slim
+# Build/run with --platform linux/amd64 (run.sh does): DHU for Linux is x86_64 only.
+FROM debian:bookworm-slim
 
 # Xvnc = virtual X display + VNC server in one process. Mesa = software OpenGL (no GPU in containers).
 RUN apt-get update \
