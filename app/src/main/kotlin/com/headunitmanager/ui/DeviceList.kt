@@ -359,27 +359,40 @@ private fun Actions(
                 FilledTonalIconButton(onClick = onFocus, shape = btnShape) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, "Show DHU window", Modifier.size(18.dp))
                 }
-                Button(
+                if (compact) {
+                    FilledIconButton(
+                        onClick = onStop, shape = btnShape,
+                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = status.danger.bg, contentColor = status.danger.fg),
+                    ) { Icon(Icons.Default.Stop, "Stop", Modifier.size(20.dp)) }
+                } else Button(
                     onClick = onStop,
                     shape = btnShape,
                     colors = ButtonDefaults.buttonColors(containerColor = status.danger.bg, contentColor = status.danger.fg),
-                    modifier = Modifier.widthIn(min = if (compact) 0.dp else 104.dp),
+                    modifier = Modifier.widthIn(min = 104.dp),
                 ) {
                     Icon(Icons.Default.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Stop")
                 }
             }
             is SessionStatus.Starting -> {
-                Button(onClick = {}, enabled = false, shape = btnShape, modifier = Modifier.widthIn(min = 104.dp)) {
+                if (compact) {
+                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    }
+                } else Button(onClick = {}, enabled = false, shape = btnShape, modifier = Modifier.widthIn(min = 104.dp)) {
                     CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp)); Text(s.step)
                 }
             }
             else -> {
-                Button(
+                if (compact) {
+                    FilledIconButton(onClick = onStart, enabled = usable, shape = btnShape) {
+                        Icon(Icons.Default.PlayArrow, "Start", Modifier.size(20.dp))
+                    }
+                } else Button(
                     onClick = onStart,
                     enabled = usable,
                     shape = btnShape,
-                    modifier = Modifier.widthIn(min = if (compact) 0.dp else 104.dp),
+                    modifier = Modifier.widthIn(min = 104.dp),
                 ) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Start")
                 }
