@@ -3,7 +3,9 @@
 A desktop app (macOS / Linux / Windows, Kotlin + Compose Multiplatform) for running the Android Auto
 **Desktop Head Unit (DHU)** against many adb devices and emulators at the same time.
 
-![HeadunitManager](screenshot.png)
+| Dark | Light |
+|---|---|
+| ![Dark theme](docs/screenshot-dark.png) | ![Light theme](docs/screenshot-light.png) |
 
 ## Features
 - Lists every adb device and emulator with its adb state (online / unauthorized / offline / no permissions…)
@@ -21,7 +23,8 @@ A desktop app (macOS / Linux / Windows, Kotlin + Compose Multiplatform) for runn
   the user then picks ⋮ → *Start head unit server*. The status updates on the next poll.
 - **Stop / cleanup**: kills DHU and removes the forwards the app created. This also happens when a device
   disconnects and when the app quits.
-- Per-device DHU log pane.
+- Per-device DHU log pane (terminal style, collapsible).
+- Light / dark / system theme, switchable from the header or Settings → Appearance.
 
 ## Requirements
 - JDK 17+ (only needed to build).

@@ -1,9 +1,7 @@
 package com.headunitmanager
 
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -11,8 +9,12 @@ import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.headunitmanager.core.DeviceManager
 import com.headunitmanager.ui.App
+import com.headunitmanager.ui.theme.HeadunitTheme
 
 fun main() {
+    // Unified title bar on macOS: content draws under a transparent title bar.
+    System.setProperty("apple.awt.application.appearance", "system")
+
     val manager = DeviceManager()
     manager.startPolling()
     // Also clean up on Cmd+Q / SIGTERM, not only on window close.
@@ -21,13 +23,15 @@ fun main() {
     application {
         Window(
             title = "HeadunitManager",
-            state = rememberWindowState(size = DpSize(1100.dp, 760.dp)),
+            state = rememberWindowState(size = DpSize(1180.dp, 780.dp)),
             onCloseRequest = {
                 manager.shutdown()
                 exitApplication()
             },
         ) {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            window.minimumSize = java.awt.Dimension(940, 560)
+            val settings by manager.settings.collectAsState()
+            HeadunitTheme(settings.themeMode) {
                 App(manager)
             }
         }

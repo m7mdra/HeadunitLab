@@ -17,6 +17,8 @@ import com.headunitmanager.dhu.DhuArgs
 import com.headunitmanager.model.AppSettings
 import com.headunitmanager.model.ForwardMode
 import com.headunitmanager.model.HeadunitProfile
+import com.headunitmanager.model.ThemeMode
+import androidx.compose.ui.draw.clip
 import java.awt.FileDialog
 import java.awt.Frame
 
@@ -32,7 +34,9 @@ fun ProfilesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        confirmButton = { Button(onClick = onDismiss, shape = MaterialTheme.shapes.small) { Text("Done") } },
         title = { Text("Headunit profiles") },
         text = {
             Row(Modifier.width(820.dp).height(460.dp)) {
@@ -40,11 +44,12 @@ fun ProfilesDialog(
                     LazyColumn(Modifier.weight(1f)) {
                         items(profiles, key = { it.id }) { p ->
                             ListItem(
-                                headlineContent = { Text(p.name) },
+                                headlineContent = { Text(p.name, style = MaterialTheme.typography.titleSmall) },
+                                leadingContent = { Icon(Icons.Default.DirectionsCar, null, Modifier.size(18.dp)) },
                                 supportingContent = { Text(p.configPath.substringAfterLast('/').ifBlank { "DHU default" }) },
-                                colors = if (p.id == selected.id) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                                else ListItemDefaults.colors(),
-                                modifier = Modifier.clickable { selectedId = p.id },
+                                colors = if (p.id == selected.id) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                                else ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+                                modifier = Modifier.padding(vertical = 2.dp).clip(MaterialTheme.shapes.medium).clickable { selectedId = p.id },
                             )
                         }
                     }
@@ -169,9 +174,12 @@ fun SettingsDialog(
     var focus by remember { mutableStateOf(settings.focusOnStart) }
     var autoStop by remember { mutableStateOf(settings.autoStopOnDisconnect) }
     var openCmd by remember { mutableStateOf(settings.openAndroidAutoCommand) }
+    var theme by remember { mutableStateOf(settings.themeMode) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
         title = { Text("Settings") },
         confirmButton = {
             Button(onClick = {
@@ -179,29 +187,53 @@ fun SettingsDialog(
                     settings.copy(
                         adbPath = adb.trim(), dhuPath = dhu.trim(),
                         pollIntervalMs = poll.toLongOrNull()?.coerceIn(500, 60_000) ?: settings.pollIntervalMs,
-                        focusOnStart = focus, autoStopOnDisconnect = autoStop,
+                        focusOnStart = focus, autoStopOnDisconnect = autoStop, themeMode = theme,
                         openAndroidAutoCommand = openCmd.trim().ifBlank { AppSettings.DEFAULT_OPEN_AA_COMMAND },
                     ),
                 )
                 onDismiss()
-            }) { Text("Save") }
+            }, shape = MaterialTheme.shapes.small) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         text = {
             Column(Modifier.width(640.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("Appearance")
+                SingleChoiceSegmentedButtonRow {
+                    ThemeMode.entries.forEachIndexed { i, m ->
+                        SegmentedButton(
+                            selected = theme == m,
+                            onClick = { theme = m },
+                            shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
+                            icon = {
+                                Icon(
+                                    when (m) {
+                                        ThemeMode.SYSTEM -> Icons.Default.Contrast
+                                        ThemeMode.LIGHT -> Icons.Default.LightMode
+                                        ThemeMode.DARK -> Icons.Default.DarkMode
+                                    },
+                                    null, Modifier.size(16.dp),
+                                )
+                            },
+                        ) { Text(m.name.lowercase().replaceFirstChar(Char::uppercase)) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                SectionTitle("Tools")
                 PathField("adb path", adb, { adb = it }, "Auto: $detectedAdb")
                 PathField("desktop-head-unit path", dhu, { dhu = it }, "Auto: $detectedDhu")
-                OutlinedTextField(poll, { poll = it.filter(Char::isDigit) }, label = { Text("Device poll interval (ms)") }, singleLine = true)
+                SectionTitle("Behaviour")
+                OutlinedTextField(poll, { poll = it.filter(Char::isDigit) }, label = { Text("Device poll interval (ms)") }, singleLine = true, shape = MaterialTheme.shapes.small)
                 LabeledSwitch("Bring DHU window to front on start", focus) { focus = it }
                 LabeledSwitch("Stop DHU when its device disconnects", autoStop) { autoStop = it }
-                HorizontalDivider()
-                Text("Open Android Auto", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.height(4.dp))
+                SectionTitle("Open Android Auto")
                 Text(
                     "Shown when the head unit server isn't running. Opens Android Auto; the user then picks " +
                         "⋮ → Start head unit server.",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(openCmd, { openCmd = it }, label = { Text("adb shell command") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(shape = MaterialTheme.shapes.small, value = openCmd, onValueChange = { openCmd = it }, label = { Text("adb shell command") }, modifier = Modifier.fillMaxWidth())
             }
         },
     )
@@ -213,10 +245,20 @@ private fun PathField(label: String, value: String, onChange: (String) -> Unit, 
         OutlinedTextField(
             value, onChange, label = { Text(label) }, singleLine = true,
             placeholder = { Text("Leave blank to auto-detect") },
+            shape = MaterialTheme.shapes.small,
             supportingText = { Text(hint) }, modifier = Modifier.weight(1f),
         )
         IconButton(onClick = { pickFile("Choose $label")?.let(onChange) }) { Icon(Icons.Default.FolderOpen, "Browse") }
     }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.primary,
+    )
 }
 
 @Composable

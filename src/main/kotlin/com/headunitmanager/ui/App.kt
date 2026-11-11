@@ -1,71 +1,99 @@
 package com.headunitmanager.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.headunitmanager.core.DeviceManager
+import com.headunitmanager.model.SessionStatus
+import com.headunitmanager.model.ThemeMode
+import com.headunitmanager.ui.theme.HeadunitTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun App(manager: DeviceManager) {
     val rows by manager.rows.collectAsState()
     val profiles by manager.profiles.collectAsState()
+    val settings by manager.settings.collectAsState()
     val adbError by manager.adbError.collectAsState()
     val logs by manager.logs.collectAsState()
 
     var selectedSerial by remember { mutableStateOf<String?>(null) }
     var showProfiles by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var logExpanded by remember { mutableStateOf(true) }
     val snackbar = remember { SnackbarHostState() }
 
     LaunchedEffect(Unit) {
         manager.messages.collect { snackbar.showSnackbar(it, withDismissAction = true) }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("HeadunitManager") },
-                actions = {
-                    TextButton(onClick = { showProfiles = true }) {
-                        Icon(Icons.Default.Tune, null); Spacer(Modifier.width(6.dp)); Text("Profiles")
-                    }
-                    IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Settings") }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            adbError?.let { ErrorBanner(it, onOpenSettings = { showSettings = true }) }
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                DeviceList(
-                    rows = rows,
-                    profiles = profiles,
-                    selectedSerial = selectedSerial,
-                    onSelect = { selectedSerial = it },
-                    onStart = manager::start,
-                    onStop = manager::stop,
-                    onFocus = manager::focus,
-                    onOpenAndroidAuto = manager::openAndroidAuto,
-                    onAssignProfile = manager::assignProfile,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = {
+            SnackbarHost(snackbar) { data ->
+                Snackbar(
+                    data,
+                    shape = MaterialTheme.shapes.medium,
+                    containerColor = MaterialTheme.colorScheme.inverseSurface,
+                    contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                    actionColor = MaterialTheme.colorScheme.primary,
+                    dismissActionContentColor = MaterialTheme.colorScheme.inverseOnSurface,
                 )
             }
+        },
+    ) { padding ->
+        Column(Modifier.padding(padding).fillMaxSize()) {
+            Header(
+                deviceCount = rows.size,
+                runningCount = rows.count { it.session is SessionStatus.Running },
+                isDark = isDark,
+                onToggleTheme = {
+                    manager.updateSettings { it.copy(themeMode = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK) }
+                },
+                onProfiles = { showProfiles = true },
+                onSettings = { showSettings = true },
+            )
 
-            HorizontalDivider()
+            AnimatedVisibility(adbError != null) {
+                adbError?.let { ErrorBanner(it, onOpenSettings = { showSettings = true }) }
+            }
+
+            DeviceList(
+                rows = rows,
+                profiles = profiles,
+                selectedSerial = selectedSerial,
+                onSelect = { selectedSerial = it },
+                onStart = manager::start,
+                onStop = manager::stop,
+                onFocus = manager::focus,
+                onOpenAndroidAuto = manager::openAndroidAuto,
+                onAssignProfile = manager::assignProfile,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+
             val logKey = selectedSerial ?: DeviceManager.GLOBAL_LOG
             LogPane(
-                title = selectedSerial?.let { "Log — $it" } ?: "Log — app",
+                title = selectedSerial ?: "Application",
                 lines = logs[logKey].orEmpty(),
+                expanded = logExpanded,
+                onToggle = { logExpanded = !logExpanded },
                 onClear = { manager.clearLog(logKey) },
-                modifier = Modifier.fillMaxWidth().height(220.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             )
         }
     }
@@ -80,7 +108,7 @@ fun App(manager: DeviceManager) {
     }
     if (showSettings) {
         SettingsDialog(
-            settings = manager.settings.collectAsState().value,
+            settings = settings,
             detectedAdb = manager.resolvedAdbPath(),
             detectedDhu = manager.resolvedDhuPath(),
             onSave = { s -> manager.updateSettings { s } },
@@ -90,13 +118,85 @@ fun App(manager: DeviceManager) {
 }
 
 @Composable
-private fun ErrorBanner(message: String, onOpenSettings: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.onErrorContainer)
+private fun Header(
+    deviceCount: Int,
+    runningCount: Int,
+    isDark: Boolean,
+    onToggleTheme: () -> Unit,
+    onProfiles: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val status = HeadunitTheme.status
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(Icons.Default.DirectionsCar, brandGradient(), MaterialTheme.colorScheme.onPrimary, size = 40.dp, iconSize = 22.dp)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text("HeadunitManager", style = MaterialTheme.typography.titleLarge)
+            Text(
+                "Android Auto Desktop Head Unit sessions",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(20.dp))
+        StatusPill("$deviceCount ${if (deviceCount == 1) "device" else "devices"}", status.neutral)
+        Spacer(Modifier.width(8.dp))
+        StatusPill(
+            "$runningCount running",
+            if (runningCount > 0) status.success else status.neutral,
+            pulsing = runningCount > 0,
+        )
+
+        Spacer(Modifier.weight(1f))
+
+        IconButton(onClick = onToggleTheme) {
+            Icon(
+                if (isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                contentDescription = if (isDark) "Light theme" else "Dark theme",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(4.dp))
+        FilledTonalButton(
+            onClick = onProfiles,
+            shape = MaterialTheme.shapes.small,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+        ) {
+            Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.onErrorContainer)
-            TextButton(onClick = onOpenSettings) { Text("Set adb path") }
+            Text("Profiles")
+        }
+        Spacer(Modifier.width(4.dp))
+        IconButton(onClick = onSettings) {
+            Icon(Icons.Outlined.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ErrorBanner(message: String, onOpenSettings: () -> Unit) {
+    val danger = HeadunitTheme.status.danger
+    Row(
+        Modifier
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .background(danger.bg)
+            .border(1.dp, danger.fg.copy(alpha = 0.25f), MaterialTheme.shapes.medium)
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.ErrorOutline, null, tint = danger.fg, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(message, Modifier.weight(1f), color = danger.fg, style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = onOpenSettings, colors = ButtonDefaults.textButtonColors(contentColor = danger.fg)) {
+            Text("Set adb path")
         }
     }
 }

@@ -82,7 +82,11 @@ data class HeadunitProfile(
 }
 
 @Serializable
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+@Serializable
 data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** Blank = auto-detect from ANDROID_HOME / ANDROID_SDK_ROOT / default SDK locations / PATH. */
     val adbPath: String = "",
     val dhuPath: String = "",
