@@ -1,3 +1,5 @@
+<img src="app/icons/icon.png" width="96" alt="Headunit Lab icon">
+
 # Headunit Lab
 
 A desktop app and CLI (macOS / Linux / Windows, Kotlin + Compose Multiplatform) for running the Android Auto

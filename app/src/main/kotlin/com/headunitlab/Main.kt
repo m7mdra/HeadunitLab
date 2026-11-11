@@ -21,6 +21,9 @@ import com.headunitlab.control.ControlFile
 import com.headunitlab.control.EngineHost
 import com.headunitlab.engine.DeviceManager
 import com.headunitlab.store.StateStore
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.loadImageBitmap
+import androidx.compose.ui.res.useResource
 import com.headunitlab.ui.App
 import com.headunitlab.ui.CompanionState
 import com.headunitlab.ui.SessionWindows
@@ -53,12 +56,21 @@ fun main(args: Array<String>) {
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { host.stop() } })
 
     val companion = CompanionState()
+    val appIcon = BitmapPainter(useResource("icon.png", ::loadImageBitmap))
+    // Dock / taskbar icon also when running unpackaged (./gradlew :app:run).
+    runCatching {
+        val image = javax.imageio.ImageIO.read(Thread.currentThread().contextClassLoader.getResourceAsStream("icon.png"))
+        if (java.awt.Taskbar.isTaskbarSupported() && java.awt.Taskbar.getTaskbar().isSupported(java.awt.Taskbar.Feature.ICON_IMAGE)) {
+            java.awt.Taskbar.getTaskbar().iconImage = image
+        }
+    }
 
     application {
         SessionWindows(host.engine, companion)
         val mainState = rememberWindowState(size = DpSize(820.dp, 560.dp))
         Window(
             title = "Headunit Lab",
+            icon = appIcon,
             state = mainState,
             onCloseRequest = {
                 host.stop()

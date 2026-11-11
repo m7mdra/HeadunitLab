@@ -27,12 +27,15 @@ compose.desktop {
             macOS {
                 bundleID = "com.headunitlab"
                 dockName = "Headunit Lab"
+                iconFile.set(project.file("icons/icon.icns"))
             }
             linux {
                 packageName = "headunit-lab"
+                iconFile.set(project.file("icons/icon.png"))
             }
             windows {
                 menuGroup = "Headunit Lab"
+                iconFile.set(project.file("icons/icon.ico"))
                 // Keep constant across versions so installers upgrade in place.
                 upgradeUuid = "6f2b1c4e-8a3d-4f6e-9b1a-2c7d5e8f4a10"
             }

@@ -62,6 +62,7 @@ private fun SessionWindow(row: DeviceRow, layout: SessionLayout?, engine: Device
         onCloseRequest = onClose,
         state = state,
         title = "${row.title} — Headunit Lab",
+        icon = androidx.compose.ui.res.painterResource("icon.png"),
     ) {
         window.minimumSize = java.awt.Dimension(320, 420)
 

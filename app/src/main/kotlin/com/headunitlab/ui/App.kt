@@ -166,7 +166,9 @@ private fun Header(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(Icons.Default.DirectionsCar, brandGradient(), MaterialTheme.colorScheme.onPrimary, size = 34.dp, iconSize = 20.dp)
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource("icon.png"), "Headunit Lab", Modifier.size(36.dp),
+        )
         Spacer(Modifier.width(10.dp))
         if (!compact) Text("Headunit Lab", style = MaterialTheme.typography.titleMedium, maxLines = 1)
         Spacer(Modifier.weight(1f))
