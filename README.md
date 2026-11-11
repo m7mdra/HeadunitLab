@@ -95,8 +95,7 @@ formula, whose runtime can crash once bundled (JetBrains/compose-multiplatform#3
 ## Releases (GitHub Actions)
 `.github/workflows/installers.yml` runs the tests, then builds on GitHub's runners with Corretto 21:
 `.dmg` (macOS, Apple Silicon), `.msi` (Windows), `.deb` (Linux) and the `hlab` CLI `.zip`.
-- Every pull request merged into `main`: download the files from the run's *Artifacts*. Direct pushes to `main`
-  don't trigger it.
+- Every merge (push) to `main`: download the files from the run's *Artifacts*. Pull requests aren't checked.
 - Push a version tag to publish a GitHub Release with all files attached:
   ```bash
   git tag v1.2.0 && git push origin v1.2.0
