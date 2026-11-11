@@ -27,7 +27,9 @@ container (linux/amd64, Debian 12 slim):
 
 DHU quits when its stdin ends, so the entrypoint feeds it from a FIFO that stays open.
 
-Xvnc's root cursor is blank, so the entrypoint sets an arrow; otherwise the pointer is invisible over DHU.
+The VNC screen is exactly DHU's window: 800x480, or the `resolution` of the last `-c` config passed to the
+container (`GEOMETRY` overrides it). Viewers can't resize it. Xvnc's root cursor is blank, so the entrypoint
+sets an arrow; otherwise the pointer is invisible over DHU.
 
 DHU for Linux is x86_64 only, so on Apple Silicon it runs under Rosetta (enable "Use Rosetta for x86/amd64
 emulation" in Docker Desktop → Settings → General; OrbStack does it automatically). There is no GPU in the

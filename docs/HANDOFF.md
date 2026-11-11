@@ -62,6 +62,7 @@ Run: `docker/dhu/run.sh <serial> <host-port> <vnc-port>`, view with TigerVNC at 
 - ✅ Fixed: `docker start`/`restart` left a stale `/tmp/.X1-lock`, so Xvnc refused to start and DHU failed
   with `SDL_CreateWindowRenderer failed`.
 - ✅ Fixed: invisible pointer (Xvnc's root cursor is blank) → `xsetroot -cursor_name left_ptr`.
+- ✅ Fixed: black area below DHU → the screen is sized to DHU's window and viewers can't resize it.
 - ❓ Still to judge: fps/latency against the native DHU window.
 
 ### Running it
