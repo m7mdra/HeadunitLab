@@ -1,0 +1,93 @@
+package com.headunitmanager
+
+import com.headunitmanager.core.PortAllocator
+import com.headunitmanager.core.normalized
+import com.headunitmanager.core.profileFor
+import com.headunitmanager.dhu.DhuArgs
+import com.headunitmanager.model.HeadunitProfile
+import com.headunitmanager.model.PersistedState
+import com.headunitmanager.store.StateStore
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class DhuArgsTest {
+    @Test
+    fun defaultTemplateWithConfig() {
+        assertEquals(
+            listOf("--adb=5278", "-c", "config/default_720p.ini"),
+            DhuArgs.build(HeadunitProfile.DEFAULT_ARGS_TEMPLATE, 5278, "config/default_720p.ini", "abc"),
+        )
+    }
+
+    @Test
+    fun defaultTemplateWithoutConfigDropsFlag() {
+        assertEquals(listOf("--adb=5277"), DhuArgs.build(HeadunitProfile.DEFAULT_ARGS_TEMPLATE, 5277, "", "abc"))
+    }
+
+    @Test
+    fun quotedPathsWithSpaces() {
+        assertEquals(
+            listOf("--adb=5280", "-c", "/Users/me/My Configs/car.ini"),
+            DhuArgs.build("--adb={port} -c \"{config}\"", 5280, "/Users/me/My Configs/car.ini", "x"),
+        )
+    }
+
+    @Test
+    fun serialPlaceholder() {
+        assertEquals(listOf("--adb=5277", "--tag=emulator-5554"), DhuArgs.build("--adb={port} --tag={serial}", 5277, "", "emulator-5554"))
+    }
+}
+
+class PortAllocatorTest {
+    @Test
+    fun usesPreferredWhenFree() {
+        assertEquals(5277, PortAllocator({ true }).allocate(5277, emptySet()))
+    }
+
+    @Test
+    fun skipsReservedAndBusyPorts() {
+        // Matches the user's machine: 5277/5278/5279 forwarded, 5280 bound by something else.
+        val reserved = setOf(5277, 5278, 5279, 65493)
+        assertEquals(5281, PortAllocator({ it != 5280 }).allocate(5277, reserved))
+    }
+
+    @Test
+    fun failsWhenExhausted() {
+        assertFailsWith<IllegalStateException> { PortAllocator({ false }, maxAttempts = 5).allocate(5277, emptySet()) }
+    }
+}
+
+class StateTest {
+    @Test
+    fun unknownAssignmentFallsBackToDefault() {
+        val s = PersistedState(assignments = mapOf("abc" to "missing"))
+        assertEquals(HeadunitProfile.DEFAULT_ID, s.profileFor("abc").id)
+    }
+
+    @Test
+    fun assignedProfileIsUsed() {
+        val p = HeadunitProfile(id = "p720", name = "720p", configPath = "config/default_720p.ini")
+        val s = PersistedState(profiles = listOf(HeadunitProfile.default(), p), assignments = mapOf("abc" to "p720"))
+        assertEquals("720p", s.profileFor("abc").name)
+    }
+
+    @Test
+    fun normalizedRestoresDefault() {
+        val s = PersistedState(profiles = listOf(HeadunitProfile(id = "x", name = "X"))).normalized()
+        assertEquals(listOf(HeadunitProfile.DEFAULT_ID, "x"), s.profiles.map { it.id })
+    }
+
+    @Test
+    fun roundTripsThroughDisk() {
+        val file = Files.createTempDirectory("hum").resolve("state.json").toFile()
+        val store = StateStore(file)
+        val state = PersistedState(
+            profiles = listOf(HeadunitProfile.default(), HeadunitProfile(id = "n", name = "Night", configPath = "config/night.ini")),
+            assignments = mapOf("R9AMC1BF8VJ" to "n"),
+        )
+        store.save(state)
+        assertEquals(state, store.load())
+    }
+}
