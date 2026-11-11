@@ -1,13 +1,13 @@
 name: Installers
 
-# Builds Headunit Lab installers on every push to main (and on demand).
-# Pushing a tag like v1.2.0 also publishes a GitHub Release with the files attached.
+# Builds Headunit Lab installers when a pull request is merged into main.
+# (Direct pushes to main don't run it.) Pushing a tag like v1.2.0 publishes a GitHub Release.
 on:
-  push:
-    branches: [main]
-    tags: ["v*.*.*"]
   pull_request:
-  workflow_dispatch:
+    types: [closed]
+    branches: [main]
+  push:
+    tags: ["v*.*.*"]
 
 permissions:
   contents: read
@@ -18,9 +18,13 @@ concurrency:
 
 jobs:
   test:
+    # Only merged PRs (a closed-but-not-merged PR is skipped), or version tags.
+    if: github.event_name == 'push' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.ref }}
       - uses: actions/setup-java@v4
         with:
           distribution: corretto
@@ -31,7 +35,6 @@ jobs:
 
   package:
     needs: test
-    if: github.event_name != 'pull_request'
     strategy:
       fail-fast: false
       matrix:
@@ -50,6 +53,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha || github.ref }}
 
       # Vendor JDK for packaging (Homebrew's openjdk produces broken bundles).
       - uses: actions/setup-java@v4
