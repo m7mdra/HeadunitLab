@@ -45,6 +45,7 @@ fun SettingsDialog(
     var tile by remember { mutableStateOf(settings.tileWindows) }
     var companionWin by remember { mutableStateOf(settings.companionWindow) }
     var together by remember { mutableStateOf(settings.keepTogether) }
+    var compactMain by remember { mutableStateOf(settings.compactMainWindow) }
     var logcatPkgs by remember { mutableStateOf(settings.logcatPackages.joinToString(", ")) }
     var mirrorPath by remember { mutableStateOf(settings.mirrorPath) }
     var mirrorArgs by remember { mutableStateOf(settings.mirrorArgsTemplate) }
@@ -65,6 +66,7 @@ fun SettingsDialog(
                         tileWindows = tile,
                         companionWindow = companionWin,
                         keepTogether = together,
+                        compactMainWindow = compactMain,
                         logcatPackages = logcatPkgs.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() },
                         mirrorPath = mirrorPath.trim(),
                         mirrorArgsTemplate = mirrorArgs.trim().ifBlank { AppSettings.DEFAULT_MIRROR_ARGS },
@@ -137,6 +139,7 @@ fun SettingsDialog(
                 LabeledSwitch("Tile DHU windows (unless a profile sets a position)", tile) { tile = it }
                 LabeledSwitch("Open a controls window next to each DHU", companionWin) { companionWin = it }
                 LabeledSwitch("Move DHU with its controls window (macOS: needs Accessibility)", together) { together = it }
+                LabeledSwitch("Dock this window to the right edge when head units need the room", compactMain) { compactMain = it }
                 OutlinedTextField(
                     logcatPkgs, { logcatPkgs = it },
                     label = { Text("Logcat: your app packages") },

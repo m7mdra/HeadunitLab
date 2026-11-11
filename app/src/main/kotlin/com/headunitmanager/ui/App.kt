@@ -60,8 +60,12 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
             }
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
+        BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
+        // Narrow when docked next to head units: icon-only header, slimmer cards.
+        val compact = maxWidth < 760.dp
+        Column(Modifier.fillMaxSize()) {
             Header(
+                compact = compact,
                 deviceCount = rows.size,
                 runningCount = rows.count { it.session is SessionStatus.Running },
                 isDark = isDark,
@@ -95,6 +99,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
                 mirrorAvailable = mirrorAvailable,
                 onToggleMirror = manager::toggleMirror,
                 engine = manager,
+                compact = compact,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             AnimatedVisibility(selectedRow?.session is SessionStatus.Running && !settings.companionWindow) {
@@ -122,6 +127,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
                 onClear = { manager.clearLog(logKey) },
                 modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp),
             )
+        }
         }
     }
 
@@ -155,6 +161,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
 
 @Composable
 private fun Header(
+    compact: Boolean,
     deviceCount: Int,
     runningCount: Int,
     isDark: Boolean,
@@ -172,6 +179,16 @@ private fun Header(
     ) {
         IconTile(Icons.Default.DirectionsCar, brandGradient(), MaterialTheme.colorScheme.onPrimary, size = 40.dp, iconSize = 22.dp)
         Spacer(Modifier.width(12.dp))
+        if (compact) {
+            StatusPill("$runningCount/$deviceCount", if (runningCount > 0) status.success else status.neutral, pulsing = runningCount > 0)
+            Spacer(Modifier.weight(1f))
+            if (deviceCount > 0) IconButton(onClick = onStartAll) { Icon(Icons.Default.PlayArrow, "Start all") }
+            if (runningCount > 0) IconButton(onClick = onStopAll) { Icon(Icons.Default.Stop, "Stop all") }
+            IconButton(onClick = onPair) { Icon(Icons.Default.Wifi, "Wireless debugging", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton(onClick = onProfiles) { Icon(Icons.Outlined.Tune, "Profiles", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            return@Row
+        }
         Column {
             Text("HeadunitManager", style = MaterialTheme.typography.titleLarge)
             Text(

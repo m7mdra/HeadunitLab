@@ -118,6 +118,8 @@ data class AppSettings(
     val companionWindow: Boolean = true,
     /** Move the DHU window along when its controls window is moved (macOS needs Accessibility permission). */
     val keepTogether: Boolean = true,
+    /** When head units don't fit next to the main window, dock it as a narrow list on the right edge. */
+    val compactMainWindow: Boolean = true,
     /** Extra app packages whose logcat output is shown (Android Auto is always included). */
     val logcatPackages: List<String> = emptyList(),
     /** Screen mirroring tool (scrcpy or compatible). Blank = auto-detect scrcpy. */

@@ -194,3 +194,36 @@ class PlacementTest {
         assertEquals(64 to 64, second)
     }
 }
+
+class MainWindowPlanTest {
+    private val area = WindowTiler.Rect(0, 25, 1920, 1055) // below a menu bar
+    private val pair = WindowTiler.Size(380 + 816, 640)    // controls + 800x480 DHU
+
+    @Test
+    fun placesBesideMainWindowWhenThereIsRoom() {
+        val main = WindowTiler.Rect(1250, 49, 650, 700) // leaves 1250 px on the left: pair (1196) + margins fits
+        val p = WindowTiler.plan(pair, emptyList(), main, area, allowCompact = true)
+        assertEquals(null, p.newMainWindow)
+        val r = WindowTiler.Rect(p.x, p.y, pair.w, pair.h)
+        assertFalse(r.overlaps(main), "pair $r overlaps main $main")
+        assertTrue(p.y >= area.y, "respects menu bar")
+    }
+
+    @Test
+    fun docksMainWindowWhenItBlocksEverything() {
+        val main = WindowTiler.Rect(300, 100, 1240, 820) // centered, leaves no room
+        val p = WindowTiler.plan(pair, emptyList(), main, area, allowCompact = true)
+        val dock = p.newMainWindow!!
+        assertEquals(1920 - 440 - 24, dock.x)
+        assertEquals(440, dock.w)
+        assertFalse(WindowTiler.Rect(p.x, p.y, pair.w, pair.h).overlaps(dock))
+    }
+
+    @Test
+    fun withoutCompactItCascadesInstead() {
+        val main = WindowTiler.Rect(300, 100, 1240, 820)
+        val p = WindowTiler.plan(pair, emptyList(), main, area, allowCompact = false)
+        assertEquals(null, p.newMainWindow)
+        assertEquals(24 to 49, p.x to p.y)
+    }
+}

@@ -90,7 +90,17 @@ class DeviceManager(
     private val routeProgress = MutableStateFlow<Map<String, RouteProgress>>(emptyMap())
     private val logcatOn = MutableStateFlow<Set<String>>(emptySet())
 
+    @Volatile private var mainWindowBounds: WindowTiler.Rect? = null
+
+    /** The GUI reports its main window bounds (null when minimized/hidden) so sessions are placed around it. */
+    fun setMainWindowBounds(bounds: WindowTiler.Rect?) { mainWindowBounds = bounds }
+
+    private val _mainWindowRequests = MutableSharedFlow<WindowTiler.Rect>(extraBufferCapacity = 4)
+    /** Asks the GUI to move/resize its main window to make room for head units. */
+    val mainWindowRequests: SharedFlow<WindowTiler.Rect> = _mainWindowRequests
+
     private val _layouts = MutableStateFlow<Map<String, SessionLayout>>(emptyMap())
+    private val layoutLock = Any()
     /** Where each running session's controls window and DHU window were placed. */
     val layouts: StateFlow<Map<String, SessionLayout>> = _layouts.asStateFlow()
 
@@ -402,7 +412,10 @@ class DeviceManager(
             }
 
             val slot = sessionsLock.withLock { (0..active.size).first { s -> active.values.none { it.slot == s } } }
-            val layout = layoutFor(baseProfile, slot)
+            // Reserve the screen space atomically, so parallel starts (Start all) don't pick the same spot.
+            val layout = synchronized(layoutLock) {
+                layoutFor(baseProfile, slot).also { l -> _layouts.update { it + (serial to l) } }
+            }
             val profile = baseProfile.copy(dhu = baseProfile.dhu.copy(windowLeft = layout.dhuX, windowTop = layout.dhuY))
 
             session = if (usb) {
@@ -427,7 +440,6 @@ class DeviceManager(
             )
             created.dhu = dhu
             sessionsLock.withLock { active[serial] = created }
-            _layouts.update { it + (serial to layout) }
             val running = SessionStatus.Running(created.localPort, dhu.pid)
             setSession(serial, running)
 
@@ -439,6 +451,7 @@ class DeviceManager(
             }
             return running
         } catch (e: Exception) {
+            _layouts.update { it - serial }
             session?.let { cleanupForward(it) }
             return fail(serial, e.message ?: e::class.simpleName.orEmpty())
         } finally {
@@ -465,11 +478,15 @@ class DeviceManager(
                 SessionLayout(px, dy, panelW, h, dx, dy, dhu.w, dhu.h)
             }
             s.tileWindows -> {
-                val occupied = _layouts.value.values.mapNotNull { l ->
+                val sessions = _layouts.value.values.mapNotNull { l ->
                     l.panelX?.let { x -> WindowTiler.Rect(x, l.panelY ?: 0, l.panelW + l.dhuW, maxOf(l.panelH, l.dhuH)) }
                 }
-                val (x, y) = WindowTiler.place(WindowTiler.Size(panelW + dhu.w, h), occupied, WindowTiler.screenSize())
-                SessionLayout(x, y, panelW, h, x + panelW, y, dhu.w, dhu.h)
+                val plan = WindowTiler.plan(
+                    WindowTiler.Size(panelW + dhu.w, h), sessions, mainWindowBounds, WindowTiler.screenArea(),
+                    allowCompact = s.compactMainWindow,
+                )
+                plan.newMainWindow?.let { mainWindowBounds = it; _mainWindowRequests.tryEmit(it) }
+                SessionLayout(plan.x, plan.y, panelW, h, plan.x + panelW, plan.y, dhu.w, dhu.h)
             }
             else -> SessionLayout(null, null, panelW, h, null, null, dhu.w, dhu.h)
         }

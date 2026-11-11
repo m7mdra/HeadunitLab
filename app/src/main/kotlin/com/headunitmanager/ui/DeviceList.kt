@@ -45,6 +45,7 @@ fun DeviceList(
     mirrorAvailable: Boolean,
     onToggleMirror: (String) -> Unit,
     engine: DeviceManager,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     if (rows.isEmpty()) {
@@ -78,6 +79,7 @@ fun DeviceList(
                 mirrorAvailable = mirrorAvailable,
                 onToggleMirror = { onToggleMirror(row.device.serial) },
                 engine = engine,
+                compact = compact,
             )
         }
     }
@@ -119,6 +121,7 @@ private fun DeviceCard(
     mirrorAvailable: Boolean,
     onToggleMirror: () -> Unit,
     engine: DeviceManager,
+    compact: Boolean,
 ) {
     val d = row.device
     var renaming by remember { mutableStateOf(false) }
@@ -155,14 +158,16 @@ private fun DeviceCard(
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val avatarTone = if (d.isEmulator) Tone(colors.onTertiaryContainer, colors.tertiaryContainer)
-        else Tone(colors.onPrimaryContainer, colors.primaryContainer)
-        IconTile(
-            if (d.isEmulator) Icons.Default.DeveloperMode else Icons.Outlined.PhoneAndroid,
-            SolidColor(avatarTone.bg),
-            avatarTone.fg,
-        )
-        Spacer(Modifier.width(14.dp))
+        if (!compact) {
+            val avatarTone = if (d.isEmulator) Tone(colors.onTertiaryContainer, colors.tertiaryContainer)
+            else Tone(colors.onPrimaryContainer, colors.primaryContainer)
+            IconTile(
+                if (d.isEmulator) Icons.Default.DeveloperMode else Icons.Outlined.PhoneAndroid,
+                SolidColor(avatarTone.bg),
+                avatarTone.fg,
+            )
+            Spacer(Modifier.width(14.dp))
+        }
 
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -202,7 +207,7 @@ private fun DeviceCard(
         }
 
         Spacer(Modifier.width(12.dp))
-        Actions(row, onStart, onStop, onFocus, onOpenAndroidAuto)
+        Actions(row, onStart, onStop, onFocus, onOpenAndroidAuto, compact)
         Spacer(Modifier.width(2.dp))
         MoreMenu(row, engine, profiles, mirrorAvailable, onAssignProfile, onToggleMirror, onRename = { renaming = true })
     }
@@ -342,13 +347,16 @@ private fun Actions(
     onStop: () -> Unit,
     onFocus: () -> Unit,
     onOpenAndroidAuto: () -> Unit,
+    compact: Boolean,
 ) {
     val usable = row.device.state.isUsable
     val status = HeadunitTheme.status
     val btnShape = MaterialTheme.shapes.small
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (usable && row.serverStatus == ServerStatus.NOT_RUNNING && row.session !is SessionStatus.Running) {
-            OutlinedButton(onClick = onOpenAndroidAuto, shape = btnShape) {
+            if (compact) {
+                OutlinedIconButton(onClick = onOpenAndroidAuto, shape = btnShape) { Icon(Icons.Default.DirectionsCar, "Open Android Auto", Modifier.size(18.dp)) }
+            } else OutlinedButton(onClick = onOpenAndroidAuto, shape = btnShape) {
                 Icon(Icons.Default.DirectionsCar, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("Open Android Auto")
@@ -363,7 +371,7 @@ private fun Actions(
                     onClick = onStop,
                     shape = btnShape,
                     colors = ButtonDefaults.buttonColors(containerColor = status.danger.bg, contentColor = status.danger.fg),
-                    modifier = Modifier.widthIn(min = 104.dp),
+                    modifier = Modifier.widthIn(min = if (compact) 0.dp else 104.dp),
                 ) {
                     Icon(Icons.Default.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Stop")
                 }
@@ -379,7 +387,7 @@ private fun Actions(
                     onClick = onStart,
                     enabled = usable,
                     shape = btnShape,
-                    modifier = Modifier.widthIn(min = 104.dp),
+                    modifier = Modifier.widthIn(min = if (compact) 0.dp else 104.dp),
                 ) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Start")
                 }

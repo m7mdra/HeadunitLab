@@ -40,7 +40,9 @@ Everything in the app is also available from the **`hum`** command line, built f
   head unit appears with its controls attached. The DHU window stays fully native (touch, rotary, smooth video).
   Moving or resizing the controls window moves DHU with it (*Keep together*: macOS via System Events, which needs
   the Accessibility permission; Linux via `xdotool`; Windows via `SetWindowPos`). Pairs are placed in free screen
-  space and cascade when the screen is full. Focusing the controls window brings its DHU up right behind it.
+  space around the main window (never on top of it) and cascade when the screen is full. If the main window is in
+  the way, it docks to the right edge as a compact device list and returns to its old size and place when the
+  last session stops (Settings → "Dock this window…"). Focusing the controls window brings its DHU up right behind it.
   Closing the controls window stops the session (DHU closes too); the card's ↗ button raises the pair.
   Can be turned off in Settings (controls then show as a side panel in the main window).
 - **Device card ⋮ menu**: profile, screen mirroring (scrcpy), rename, auto-start, install APK, logcat, Open
