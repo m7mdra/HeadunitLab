@@ -61,8 +61,10 @@ Everything in the app is also available from the **`hum`** command line, built f
 - **Install APKs** by dropping them on a device card (or ⋮ → Install APK…, or `hum install all app.apk`).
 - **Logcat** filtered to Android Auto and your app packages (Settings), in a Logcat tab next to the DHU log.
 - **USB (AOA) transport** per profile: `--usb=<serial>`, no head unit server or port forward needed.
-- Per-device DHU log pane (terminal style, collapsible).
-- Light / dark / system theme, switchable from the header or Settings → Appearance.
+- Compact main window (820×560 by default): device list with Start all, Wi-Fi pairing and one ⚙ menu for
+  Profiles and Settings. The log pane is optional (Settings → "Show log in this window"); every session window has
+  its own DHU / Logcat log.
+- Light / dark / system theme (Settings → Appearance).
 
 ## Requirements
 - JDK 17+ (only needed to build).

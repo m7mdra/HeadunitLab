@@ -64,12 +64,15 @@ fun ProfilesDialog(
             shape = MaterialTheme.shapes.extraLarge,
             color = colors.surfaceContainer,
             tonalElevation = 2.dp,
-            modifier = Modifier.width(1060.dp).heightIn(max = 720.dp).fillMaxHeight(0.92f),
+            // Fits small main windows: dialogs are drawn inside the window on desktop.
+            modifier = Modifier.fillMaxWidth(0.96f).widthIn(max = 1060.dp).heightIn(max = 720.dp).fillMaxHeight(0.94f),
         ) {
+            BoxWithConstraints {
+            val listWidth = if (maxWidth < 760.dp) 170.dp else 250.dp
             Row(Modifier.fillMaxSize()) {
                 // ---------------------------------------------------------------- profile list
                 Column(
-                    Modifier.width(250.dp).fillMaxHeight().background(colors.surfaceContainerHigh).padding(12.dp),
+                    Modifier.width(listWidth).fillMaxHeight().background(colors.surfaceContainerHigh).padding(12.dp),
                 ) {
                     Text("Profiles", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(8.dp))
                     Text(
@@ -122,6 +125,7 @@ fun ProfilesDialog(
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
+            }
             }
         }
     }

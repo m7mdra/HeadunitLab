@@ -6,8 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.*
@@ -15,11 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import com.headunitmanager.engine.DeviceManager
 import com.headunitmanager.model.SessionStatus
-import com.headunitmanager.model.ThemeMode
 import com.headunitmanager.ui.theme.HeadunitTheme
 
 @Composable
@@ -43,7 +39,6 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
         manager.messages.collect { snackbar.showSnackbar(it, withDismissAction = true) }
     }
 
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -62,16 +57,12 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
     ) { padding ->
         BoxWithConstraints(Modifier.padding(padding).fillMaxSize()) {
         // Narrow when docked next to head units: icon-only header, slimmer cards.
-        val compact = maxWidth < 760.dp
+        val compact = maxWidth < 560.dp
         Column(Modifier.fillMaxSize()) {
             Header(
                 compact = compact,
                 deviceCount = rows.size,
                 runningCount = rows.count { it.session is SessionStatus.Running },
-                isDark = isDark,
-                onToggleTheme = {
-                    manager.updateSettings { it.copy(themeMode = if (isDark) ThemeMode.LIGHT else ThemeMode.DARK) }
-                },
                 onProfiles = { showProfiles = true },
                 onSettings = { showSettings = true },
                 onStartAll = manager::startAll,
@@ -116,7 +107,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
                 showLogcat -> DeviceManager.logcatKey(selectedSerial!!)
                 else -> selectedSerial!!
             }
-            LogPane(
+            if (settings.showLog) LogPane(
                 title = selectedRow?.title ?: "Application",
                 tabs = if (hasLogcat) listOf("DHU", "Logcat") else emptyList(),
                 selectedTab = if (showLogcat) 1 else 0,
@@ -164,88 +155,56 @@ private fun Header(
     compact: Boolean,
     deviceCount: Int,
     runningCount: Int,
-    isDark: Boolean,
-    onToggleTheme: () -> Unit,
     onProfiles: () -> Unit,
     onSettings: () -> Unit,
     onStartAll: () -> Unit,
     onStopAll: () -> Unit,
     onPair: () -> Unit,
 ) {
-    val status = HeadunitTheme.status
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 14.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconTile(Icons.Default.DirectionsCar, brandGradient(), MaterialTheme.colorScheme.onPrimary, size = 40.dp, iconSize = 22.dp)
-        Spacer(Modifier.width(12.dp))
-        if (compact) {
-            StatusPill("$runningCount/$deviceCount", if (runningCount > 0) status.success else status.neutral, pulsing = runningCount > 0)
-            Spacer(Modifier.weight(1f))
-            if (deviceCount > 0) IconButton(onClick = onStartAll) { Icon(Icons.Default.PlayArrow, "Start all") }
-            if (runningCount > 0) IconButton(onClick = onStopAll) { Icon(Icons.Default.Stop, "Stop all") }
-            IconButton(onClick = onPair) { Icon(Icons.Default.Wifi, "Wireless debugging", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            IconButton(onClick = onProfiles) { Icon(Icons.Outlined.Tune, "Profiles", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            return@Row
-        }
-        Column {
-            Text("HeadunitManager", style = MaterialTheme.typography.titleLarge)
-            Text(
-                "Android Auto Desktop Head Unit sessions",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Spacer(Modifier.width(20.dp))
-        StatusPill("$deviceCount ${if (deviceCount == 1) "device" else "devices"}", status.neutral)
-        Spacer(Modifier.width(8.dp))
-        StatusPill(
-            "$runningCount running",
-            if (runningCount > 0) status.success else status.neutral,
-            pulsing = runningCount > 0,
-        )
-
+        IconTile(Icons.Default.DirectionsCar, brandGradient(), MaterialTheme.colorScheme.onPrimary, size = 34.dp, iconSize = 20.dp)
+        Spacer(Modifier.width(10.dp))
+        if (!compact) Text("HeadunitManager", style = MaterialTheme.typography.titleMedium, maxLines = 1)
         Spacer(Modifier.weight(1f))
 
         if (deviceCount > 0) {
-            OutlinedButton(onClick = onStartAll, shape = MaterialTheme.shapes.small) {
-                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Start all")
+            if (compact) IconButton(onClick = onStartAll) { Icon(Icons.Default.PlayArrow, "Start all") }
+            else OutlinedButton(onClick = onStartAll, shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Start all")
             }
-            Spacer(Modifier.width(8.dp))
         }
         if (runningCount > 0) {
-            OutlinedButton(onClick = onStopAll, shape = MaterialTheme.shapes.small) {
-                Icon(Icons.Default.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Stop all")
+            Spacer(Modifier.width(6.dp))
+            if (compact) IconButton(onClick = onStopAll) { Icon(Icons.Default.Stop, "Stop all") }
+            else OutlinedButton(onClick = onStopAll, shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                Icon(Icons.Default.Stop, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Stop all")
             }
-            Spacer(Modifier.width(8.dp))
         }
-        IconButton(onClick = onPair) {
-            Icon(Icons.Default.Wifi, "Wireless debugging", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        IconButton(onClick = onToggleTheme) {
-            Icon(
-                if (isDark) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                contentDescription = if (isDark) "Light theme" else "Dark theme",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        Spacer(Modifier.width(4.dp))
+        IconButton(onClick = onPair) { Icon(Icons.Default.Wifi, "Wireless debugging", tint = muted) }
+        AppMenu(onProfiles, onSettings)
+    }
+}
+
+/** Profiles and Settings under one button. */
+@Composable
+private fun AppMenu(onProfiles: () -> Unit, onSettings: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.Settings, "Menu", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            DropdownMenuItem(
+                text = { Text("Profiles…") }, leadingIcon = { Icon(Icons.Outlined.Tune, null) },
+                onClick = { open = false; onProfiles() },
             )
-        }
-        Spacer(Modifier.width(4.dp))
-        FilledTonalButton(
-            onClick = onProfiles,
-            shape = MaterialTheme.shapes.small,
-            colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            ),
-        ) {
-            Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Profiles")
-        }
-        Spacer(Modifier.width(4.dp))
-        IconButton(onClick = onSettings) {
-            Icon(Icons.Outlined.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            DropdownMenuItem(
+                text = { Text("Settings…") }, leadingIcon = { Icon(Icons.Outlined.Settings, null) },
+                onClick = { open = false; onSettings() },
+            )
         }
     }
 }

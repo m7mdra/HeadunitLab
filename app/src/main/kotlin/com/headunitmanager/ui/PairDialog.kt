@@ -41,7 +41,7 @@ fun PairDialog(engine: DeviceManager, onDismiss: () -> Unit) {
         title = { Text("Wireless debugging") },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         text = {
-            Column(Modifier.width(560.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.widthIn(max = 560.dp).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     "On the phone: Developer options → Wireless debugging → Pair device with pairing code. " +
                         "Phone and computer must be on the same network.",

@@ -56,7 +56,7 @@ fun main(args: Array<String>) {
 
     application {
         SessionWindows(host.engine, companion)
-        val mainState = rememberWindowState(size = DpSize(1240.dp, 820.dp))
+        val mainState = rememberWindowState(size = DpSize(820.dp, 560.dp))
         Window(
             title = "HeadunitManager",
             state = mainState,
@@ -65,7 +65,7 @@ fun main(args: Array<String>) {
                 exitApplication()
             },
         ) {
-            window.minimumSize = java.awt.Dimension(400, 480)
+            window.minimumSize = java.awt.Dimension(400, 360)
             val engine = host.engine
 
             // Tell the engine where we are, so head units are placed around the main window.
