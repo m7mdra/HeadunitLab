@@ -14,7 +14,8 @@ adb $ADB_S forward "tcp:$PORT" tcp:5277
 docker build --platform linux/amd64 -t headunit-lab-dhu "$DIR"
 NAME="hl-dhu-${SERIAL:-default}-$PORT"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
-docker run -d --name "$NAME" --platform linux/amd64 \
+# -t: a terminal makes DHU flush each log line immediately (otherwise `docker logs` lags behind).
+docker run -d -t --name "$NAME" --platform linux/amd64 \
   --add-host=host.docker.internal:host-gateway \
   -e ADB_PORT="$PORT" -p "127.0.0.1:$VNC:5900" headunit-lab-dhu
 echo "DHU container $NAME started. Open vnc://localhost:$VNC (Finder → Go → Connect to Server), password: headunit"
