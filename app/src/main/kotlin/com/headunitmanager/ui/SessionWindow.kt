@@ -22,15 +22,11 @@ import com.headunitmanager.ui.theme.HeadunitTheme
 import com.headunitmanager.ui.theme.MonoSmall
 import kotlinx.coroutines.flow.drop
 
-/**
- * Which companion windows the user closed. Closing only hides the window; the DHU session keeps
- * running. Keyed by DHU pid, so a new session for the same device opens its window again.
- */
+/** Lets the main window ask a session's controls window to come to the front. */
 class CompanionState {
-    private val hidden = mutableStateMapOf<String, Long>()
-    fun isHidden(serial: String, pid: Long) = hidden[serial] == pid
-    fun hide(serial: String, pid: Long) { hidden[serial] = pid }
-    fun show(serial: String) { hidden.remove(serial) }
+    private val frontRequests = mutableStateMapOf<String, Int>()
+    fun requestFront(serial: String) { frontRequests[serial] = (frontRequests[serial] ?: 0) + 1 }
+    fun frontRequest(serial: String): Int = frontRequests[serial] ?: 0
 }
 
 /** One controls window per running session, docked to the left of its DHU window. */
@@ -44,15 +40,15 @@ fun SessionWindows(engine: DeviceManager, companion: CompanionState) {
     rows.forEach { row ->
         val running = row.session as? SessionStatus.Running ?: return@forEach
         val serial = row.device.serial
-        if (companion.isHidden(serial, running.pid)) return@forEach
         key(serial, running.pid) {
-            SessionWindow(row, layouts[serial], engine, onClose = { companion.hide(serial, running.pid) })
+            // Closing the controls window stops the session, so DHU closes with it.
+            SessionWindow(row, layouts[serial], engine, companion.frontRequest(serial), onClose = { engine.stop(serial) })
         }
     }
 }
 
 @Composable
-private fun SessionWindow(row: DeviceRow, layout: SessionLayout?, engine: DeviceManager, onClose: () -> Unit) {
+private fun SessionWindow(row: DeviceRow, layout: SessionLayout?, engine: DeviceManager, frontRequest: Int, onClose: () -> Unit) {
     val serial = row.device.serial
     val settings by engine.settings.collectAsState()
     val keepTogether by rememberUpdatedState(settings.keepTogether)
@@ -68,6 +64,20 @@ private fun SessionWindow(row: DeviceRow, layout: SessionLayout?, engine: Device
         title = "${row.title} — HeadunitManager",
     ) {
         window.minimumSize = java.awt.Dimension(320, 420)
+
+        // Focusing the controls brings this session's DHU up right behind them.
+        DisposableEffect(Unit) {
+            val listener = object : java.awt.event.WindowAdapter() {
+                override fun windowGainedFocus(e: java.awt.event.WindowEvent?) = engine.raiseDhuBehindControls(serial)
+            }
+            window.addWindowFocusListener(listener)
+            onDispose { window.removeWindowFocusListener(listener) }
+        }
+
+        // The main window's ↗ button: bring these controls (and so DHU) to the front.
+        LaunchedEffect(frontRequest) {
+            if (frontRequest > 0) { window.toFront(); window.requestFocus() }
+        }
 
         // Keep together: when this window moves or is resized, put DHU against its right edge.
         LaunchedEffect(Unit) {

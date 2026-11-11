@@ -475,6 +475,24 @@ class DeviceManager(
         }
     }
 
+    private val lastRaise = ConcurrentHashMap<String, Long>()
+
+    /**
+     * The session's controls window got focus: bring its DHU window up right behind it.
+     * Guarded so the re-activation of our own window (macOS) doesn't trigger another raise.
+     */
+    fun raiseDhuBehindControls(serial: String) {
+        val now = System.currentTimeMillis()
+        val prev = lastRaise[serial] ?: 0L
+        if (now - prev < 1500) return
+        lastRaise[serial] = now
+        scope.launch {
+            val pid = sessionsLock.withLock { active[serial]?.dhu?.pid } ?: return@launch
+            WindowFocuser.raiseBehind(pid, ProcessHandle.current().pid())
+            lastRaise[serial] = System.currentTimeMillis()
+        }
+    }
+
     private val moveJobs = ConcurrentHashMap<String, Job>()
 
     /** Moves a session's DHU window (debounced; the latest request wins). Used by "keep together". */

@@ -40,8 +40,9 @@ Everything in the app is also available from the **`hum`** command line, built f
   head unit appears with its controls attached. The DHU window stays fully native (touch, rotary, smooth video).
   Moving or resizing the controls window moves DHU with it (*Keep together*: macOS via System Events, which needs
   the Accessibility permission; Linux via `xdotool`; Windows via `SetWindowPos`). Pairs are placed in free screen
-  space and cascade when the screen is full. Closing the controls window only hides it; the card's ↗ button
-  brings it back. Can be turned off in Settings (controls then show as a side panel in the main window).
+  space and cascade when the screen is full. Focusing the controls window brings its DHU up right behind it.
+  Closing the controls window stops the session (DHU closes too); the card's ↗ button raises the pair.
+  Can be turned off in Settings (controls then show as a side panel in the main window).
 - **Device card ⋮ menu**: profile, screen mirroring (scrcpy), rename, auto-start, install APK, logcat, Open
   Android Auto, screenshot. The card itself keeps only status and Start/Stop.
 - **Head unit controls** (in the session window, or `hum`): Day/Night, Drive/Park

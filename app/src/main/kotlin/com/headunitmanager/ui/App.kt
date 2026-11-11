@@ -88,8 +88,8 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
                 onSelect = { selectedSerial = it },
                 onStart = manager::start,
                 onStop = manager::stop,
-                // With companion windows, this reopens the session's controls window and raises DHU.
-                onFocus = { serial -> companion.show(serial); manager.focus(serial) },
+                // With companion windows: raise the session's controls window (DHU follows it to the front).
+                onFocus = { serial -> if (settings.companionWindow) companion.requestFront(serial) else manager.focus(serial) },
                 onOpenAndroidAuto = manager::openAndroidAuto,
                 onAssignProfile = manager::assignProfile,
                 mirrorAvailable = mirrorAvailable,
