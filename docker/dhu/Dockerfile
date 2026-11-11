@@ -5,7 +5,7 @@ FROM --platform=linux/amd64 debian:bookworm-slim
 # Xvnc = virtual X display + VNC server in one process. Mesa = software OpenGL (no GPU in containers).
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      tigervnc-standalone-server libgl1-mesa-dri libglx-mesa0 libegl1 \
+      tigervnc-standalone-server tigervnc-tools libgl1-mesa-dri libglx-mesa0 libegl1 \
       libc++1 libc++abi1 libasound2 libx11-6 libxext6 libxrandr2 libxi6 libxcursor1 libxinerama1 \
       socat curl unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*

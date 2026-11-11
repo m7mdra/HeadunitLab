@@ -17,7 +17,8 @@ container (linux/amd64, Debian 12 slim):
    ```bash
    docker/dhu/run.sh <serial> 5277 5901
    ```
-3. Finder → Go → Connect to Server → `vnc://localhost:5901` (no password; published on 127.0.0.1 only).
+3. Finder → Go → Connect to Server → `vnc://localhost:5901`, password `headunit` (set `VNC_PASSWORD` to change it;
+   the port is only published on 127.0.0.1).
 4. Tap, swipe and type in the VNC window; check smoothness. Logs: `docker logs -f hl-dhu-<serial>-5277`.
 
 DHU for Linux is x86_64 only, so on Apple Silicon it runs under Rosetta (enable "Use Rosetta for x86/amd64

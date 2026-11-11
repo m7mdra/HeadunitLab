@@ -17,5 +17,5 @@ docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" --platform linux/amd64 \
   --add-host=host.docker.internal:host-gateway \
   -e ADB_PORT="$PORT" -p "127.0.0.1:$VNC:5900" headunit-lab-dhu
-echo "DHU container $NAME started. Open vnc://localhost:$VNC (Finder → Go → Connect to Server)."
+echo "DHU container $NAME started. Open vnc://localhost:$VNC (Finder → Go → Connect to Server), password: headunit"
 echo "Logs: docker logs -f $NAME    Stop: docker rm -f $NAME"
