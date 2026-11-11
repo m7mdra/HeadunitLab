@@ -18,6 +18,8 @@ Xvnc :1 -geometry "$GEOMETRY" -depth 24 -SecurityTypes VncAuth -PasswordFile /tm
   -localhost no -rfbport 5900 -AlwaysShared -desktop "Headunit Lab DHU" &
 export DISPLAY=:1
 sleep 1
+# Xvnc's root cursor is blank and DHU doesn't set one, so the pointer would be invisible over DHU.
+xsetroot -cursor_name left_ptr
 
 cd /opt/dhu
 # DHU reads console commands from stdin and quits when stdin ends, so give it a pipe that never closes.

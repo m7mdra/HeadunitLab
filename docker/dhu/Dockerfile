@@ -8,7 +8,7 @@ RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       tigervnc-standalone-server tigervnc-tools libgl1-mesa-dri libglx-mesa0 libegl1 \
       libc++1 libc++abi1 libasound2 libx11-6 libxext6 libxrandr2 libxi6 libxcursor1 libxinerama1 \
-      socat curl unzip ca-certificates \
+      x11-xserver-utils socat curl unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
 # DHU is downloaded from Google when the image is built (not redistributed). 2.1 = preview channel.

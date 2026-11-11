@@ -61,6 +61,7 @@ Run: `docker/dhu/run.sh <serial> <host-port> <vnc-port>`, view with TigerVNC at 
   server restart may drop right after TLS; the entrypoint's retry connects 3 s later.
 - ✅ Fixed: `docker start`/`restart` left a stale `/tmp/.X1-lock`, so Xvnc refused to start and DHU failed
   with `SDL_CreateWindowRenderer failed`.
+- ✅ Fixed: invisible pointer (Xvnc's root cursor is blank) → `xsetroot -cursor_name left_ptr`.
 - ❓ Still to judge: fps/latency against the native DHU window.
 
 ### Running it
