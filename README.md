@@ -92,6 +92,16 @@ Everything in the app is also available from the **`hlab`** command line, built 
 Package with a vendor JDK such as Amazon Corretto (`brew install --cask corretto@21`), not Homebrew's `openjdk`
 formula, whose runtime can crash once bundled (JetBrains/compose-multiplatform#3107).
 
+## Releases (GitHub Actions)
+`.github/workflows/installers.yml` runs the tests, then builds on GitHub's runners with Corretto 21:
+`.dmg` (macOS, Apple Silicon), `.msi` (Windows), `.deb` (Linux) and the `hlab` CLI `.zip`.
+- Every push to `main` (or *Run workflow* in the Actions tab): download the files from the run's *Artifacts*.
+- Push a version tag to publish a GitHub Release with all files attached:
+  ```bash
+  git tag v1.2.0 && git push origin v1.2.0
+  ```
+The installers are not code-signed, so macOS needs right-click → Open the first time (see below).
+
 ## macOS permission for "bring to front"
 On macOS the DHU window is focused through AppleScript (System Events). The first time, macOS asks for
 permission. If focusing does nothing, allow Headunit Lab (or your terminal when using `./gradlew :app:run`) under

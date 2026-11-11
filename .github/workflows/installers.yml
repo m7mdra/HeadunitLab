@@ -1,0 +1,100 @@
+name: Installers
+
+# Builds Headunit Lab installers on every push to main (and on demand).
+# Pushing a tag like v1.2.0 also publishes a GitHub Release with the files attached.
+on:
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests
+        run: ./gradlew test --console=plain
+
+  package:
+    needs: test
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest      # Apple Silicon
+            task: packageDmg
+            files: app/build/compose/binaries/main/dmg/*.dmg
+          - os: windows-latest
+            task: packageMsi
+            files: app/build/compose/binaries/main/msi/*.msi
+          - os: ubuntu-latest
+            task: packageDeb :cli:distZip
+            files: |
+              app/build/compose/binaries/main/deb/*.deb
+              cli/build/distributions/*.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Vendor JDK for packaging (Homebrew's openjdk produces broken bundles).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=1.1.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          tasks=""
+          for t in ${{ matrix.task }}; do
+            case "$t" in :*) tasks="$tasks $t" ;; *) tasks="$tasks :app:$t" ;; esac
+          done
+          ./gradlew $tasks -PappVersion=${{ steps.version.outputs.value }} --console=plain
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: headunit-lab-${{ steps.version.outputs.value }}-${{ runner.os }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**/*
+          generate_release_notes: true

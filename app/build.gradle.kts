@@ -21,7 +21,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "Headunit Lab"
-            packageVersion = "1.1.0"
+            packageVersion = project.version.toString()
             description = "Manage Android Auto Desktop Head Unit sessions across adb devices"
             modules("java.net.http", "jdk.httpserver", "java.xml")
             macOS {
