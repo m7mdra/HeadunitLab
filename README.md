@@ -1,7 +1,9 @@
 # HeadunitManager
 
-A desktop app (macOS / Linux / Windows, Kotlin + Compose Multiplatform) for running the Android Auto
-**Desktop Head Unit (DHU)** against many adb devices and emulators at the same time.
+A desktop app and CLI (macOS / Linux / Windows, Kotlin + Compose Multiplatform) for running the Android Auto
+**Desktop Head Unit (DHU)** against many adb devices and emulators at the same time, and for driving those head
+units: day/night, driving restrictions, vehicle sensors, GPX routes, voice commands, screenshots.
+Everything in the app is also available from the **`hum`** command line, built for scripts and LLM agents.
 
 | Dark | Light |
 |---|---|
@@ -34,6 +36,20 @@ A desktop app (macOS / Linux / Windows, Kotlin + Compose Multiplatform) for runn
   and its path and arguments can be changed in Settings. The button only appears when the binary runs `--version` and reports scrcpy.
 - **Stop / cleanup**: kills DHU and removes the forwards the app created. This also happens when a device
   disconnects and when the app quits.
+- **Head unit controls** (side panel for the selected running session, or `hum`): Day/Night, Drive/Park
+  (restrictions, gear, parking brake), head unit keys, speed / gear / fuel / parking brake, voice samples
+  (`mic play`), screenshots and a raw DHU console. Commands go to DHU's stdin. If a command needs a sensor that
+  the profile doesn't enable, you get a warning instead of silently ignored data.
+- **GPX routes**: plays a track in real time (or ×5 / ×20): car `location` + `speed` through DHU every second
+  and, on emulators, the phone's own GPS as well (`adb emu geo fix`), so apps reading either source move together.
+- **Auto-start**: per device, DHU starts when the device connects and the server is up, and restarts after a crash
+  (3 tries per minute). A manual Stop is respected until you start it again or reconnect.
+- **Start all / Stop all**, **window tiling** (each DHU gets its own position unless the profile sets one) and
+  **device names** (aliases, also usable as CLI targets).
+- **Wireless debugging**: discover (mDNS), pair with a code and connect (Android 11+), from the Wi-Fi button or `hum`.
+- **Install APKs** by dropping them on a device card (or ⋮ → Install APK…, or `hum install all app.apk`).
+- **Logcat** filtered to Android Auto and your app packages (Settings), in a Logcat tab next to the DHU log.
+- **USB (AOA) transport** per profile: `--usb=<serial>`, no head unit server or port forward needed.
 - Per-device DHU log pane (terminal style, collapsible).
 - Light / dark / system theme, switchable from the header or Settings → Appearance.
 
@@ -46,27 +62,66 @@ A desktop app (macOS / Linux / Windows, Kotlin + Compose Multiplatform) for runn
 
 ## Run / package
 ```bash
-./gradlew run
+./gradlew :app:run
 ```
 ```bash
-./gradlew packageDmg        # macOS  -> build/compose/binaries/main/dmg/
+./gradlew :app:packageDmg   # macOS  -> app/build/compose/binaries/main/dmg/
 ```
 ```bash
-./gradlew packageDistributionForCurrentOS   # dmg / msi / deb for the current OS
+./gradlew :app:packageDistributionForCurrentOS   # dmg / msi / deb for the current OS
 ```
 ```bash
 ./gradlew test
 ```
 
+Package with a vendor JDK such as Amazon Corretto (`brew install --cask corretto@21`), not Homebrew's `openjdk`
+formula, whose runtime can crash once bundled (JetBrains/compose-multiplatform#3107).
+
 ## macOS permission for "bring to front"
 On macOS the DHU window is focused through AppleScript (System Events). The first time, macOS asks for
-permission. If focusing does nothing, allow HeadunitManager (or your terminal when using `./gradlew run`) under
+permission. If focusing does nothing, allow HeadunitManager (or your terminal when using `./gradlew :app:run`) under
 **System Settings → Privacy & Security → Accessibility** and **Automation**.
 
 ## DHU arguments template
 The default is `--adb={port} -c {config}`. Placeholders: `{port}` (host port), `{config}` (profile `.ini`),
 `{serial}`. If the profile has no config, the `-c {config}` part is dropped. Relative config paths resolve
 against the DHU folder (e.g. `config/default_720p.ini`).
+
+## `hum` — command line
+
+`hum` talks to the running app. If none is running, it starts a **headless engine** in the background
+(no window), so it also works on CI machines and over SSH. The GUI and `hum` always share one state: a session
+started from the CLI shows up in the window and the other way round.
+
+```bash
+./gradlew :cli:installDist     # → cli/build/install/hum/bin/hum (add to PATH)
+```
+
+```text
+hum status                         devices, servers, sessions, routes
+hum start all | stop all           or a TARGET: serial, alias, unique part of the model, "all"
+hum night pixel | hum day pixel
+hum drive pixel | hum park pixel   restrictions + gear + parking brake
+hum speed pixel 80                 km/h      hum gear pixel D      hum fuel pixel 20 --range 90
+hum location pixel 24.7136 46.6753
+hum key pixel home                 home, back, media, navigation, call, …
+hum mic pixel navhome              DHU voice samples (hum mic --list)
+hum route pixel trip.gpx -x 5      play a GPX route (--loop, --kmh 50 when no timestamps)
+hum screenshot pixel [file.png]
+hum send pixel "restrict all; speed 15"   any DHU console command
+hum install all app.apk | hum logcat pixel | hum logs pixel --logcat -f
+hum discover | hum pair 192.168.1.23:41235 123456 | hum connect 192.168.1.23:37145
+hum profiles | hum assign pixel "Nav test" | hum alias R9AMC1BF8VJ pixel | hum autostart pixel on
+hum mirror pixel [--off] | hum open-aa pixel
+hum engine status | stop | run     hum rpc help   (raw API)
+```
+
+**For LLM agents and scripts:** add `--json` to any command for structured output. Exit code is `1` if anything
+failed. Human output uses `[ok]` / `[FAIL]` / `warning:` prefixes. `hum rpc help` lists every API method.
+
+The engine listens on `127.0.0.1` only, on a random port, with a random token. Both are written to
+`control.json` in the app data folder (owner-only permissions). The app can also run without a window:
+`HeadunitManager --headless`. If the app is opened while a headless engine runs, the app takes over.
 
 ## DHU profiles
 DHU accepts several `-c` files and later ones override earlier ones. On every Start the app writes the profile's
@@ -82,7 +137,7 @@ The profile editor shows the exact command and the generated `.ini`.
 ## Shared config (loaded at startup)
 Settings, profiles and device assignments are one JSON file. At startup the first match wins:
 
-1. `--config <file>`, e.g. `./gradlew run --args="--config team/headunit-manager.json"`
+1. `--config <file>`, e.g. `./gradlew :app:run --args="--config team/headunit-manager.json"`
    or `open -a HeadunitManager --args --config ~/team/headunit-manager.json`
 2. the `HEADUNIT_MANAGER_CONFIG` environment variable
 3. `headunit-manager.json` in the folder the app is started from
@@ -101,12 +156,14 @@ Per-user default (when no shared config is used); generated DHU `.ini` files go 
 
 ## Code layout
 ```
-model/     AdbDevice, HeadunitProfile, AppSettings, statuses
-adb/       ProcessRunner, AdbClient (devices, forward, emu redir, port probe), AdbParser (pure, unit-tested)
-dhu/       DhuLauncher + DhuArgs (template expansion), DhuIni (.ini render/import)
-mirror/    scrcpy launcher and detection
-core/      DeviceManager (polling, sessions, cleanup), PortAllocator
-store/     JSON persistence
-platform/  SDK auto-detection, window focusing per OS
-ui/        Compose screens: device list, profile editor, settings, log
+core/  engine, no UI dependencies
+  engine/    DeviceManager (devices, sessions, auto-start, routes, mirroring, logcat), DhuCommands,
+             PortAllocator, WindowTiler
+  control/   localhost control API: ControlServer/Client, EngineRpc (methods), EngineHost (GUI/headless)
+  adb/       AdbClient, parsers, LogcatStream, wireless (mDNS/pair/connect)
+  dhu/       DhuLauncher (stdin commands), DhuArgs, DhuIni
+  route/     GPX parsing, route plan + playback
+  model/ store/ platform/ mirror/
+app/   Compose desktop UI (device list, control panel, profile editor, dialogs); `--headless` mode
+cli/   `hum` (Clikt), a thin client of the control API
 ```

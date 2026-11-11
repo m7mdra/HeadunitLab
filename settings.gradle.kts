@@ -14,3 +14,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "HeadunitManager"
+
+include(":core", ":app", ":cli")

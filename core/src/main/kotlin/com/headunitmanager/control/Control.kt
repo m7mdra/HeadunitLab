@@ -1,0 +1,136 @@
+package com.headunitmanager.control
+
+import com.headunitmanager.store.StateStore
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.SecureRandom
+import java.time.Duration
+import java.util.HexFormat
+import java.util.concurrent.Executors
+
+/**
+ * Local control API: the engine (GUI or headless) listens on 127.0.0.1 with a random port and a
+ * random token, both written to `control.json` in the per-user app data folder (owner-only).
+ * Clients (`hum`) read that file and POST `{"method": ..., "params": {...}}` to `/rpc`.
+ */
+@Serializable
+data class ControlInfo(
+    val port: Int,
+    val token: String,
+    val pid: Long,
+    /** "gui" or "headless". */
+    val mode: String,
+    val version: String,
+    val configFile: String,
+)
+
+@Serializable
+data class RpcRequest(val method: String, val params: JsonObject = JsonObject(emptyMap()))
+
+@Serializable
+data class RpcResponse(val ok: Boolean, val result: JsonElement? = null, val error: String? = null)
+
+class RpcException(message: String) : Exception(message)
+
+val ControlJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+    explicitNulls = false
+    prettyPrint = false
+}
+
+object ControlFile {
+    const val TOKEN_HEADER = "X-Hum-Token"
+
+    fun file(dir: File = StateStore.appDataDir()): File = File(dir, "control.json")
+
+    fun write(info: ControlInfo, target: File = file()) {
+        target.parentFile.mkdirs()
+        target.writeText(ControlJson.encodeToString(ControlInfo.serializer(), info))
+        runCatching { Files.setPosixFilePermissions(target.toPath(), PosixFilePermissions.fromString("rw-------")) }
+    }
+
+    fun read(target: File = file()): ControlInfo? =
+        runCatching { ControlJson.decodeFromString(ControlInfo.serializer(), target.readText()) }.getOrNull()
+
+    /** The control info of a live engine, or null if none is running (stale files are ignored). */
+    fun live(target: File = file()): ControlInfo? =
+        read(target)?.takeIf { info -> ProcessHandle.of(info.pid).map { it.isAlive }.orElse(false) }
+
+    fun deleteIfOwned(pid: Long, target: File = file()) {
+        if (read(target)?.pid == pid) target.delete()
+    }
+
+    fun newToken(): String = HexFormat.of().formatHex(ByteArray(24).also { SecureRandom().nextBytes(it) })
+}
+
+/** Serves `/rpc` on 127.0.0.1 only. [handler] runs on a worker thread. */
+class ControlServer(
+    private val token: String,
+    private val handler: suspend (RpcRequest) -> JsonElement,
+) {
+    private var server: HttpServer? = null
+    val port: Int get() = server?.address?.port ?: -1
+
+    fun start(port: Int = 0): ControlServer {
+        val s = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 16)
+        s.executor = Executors.newFixedThreadPool(4) { r -> Thread(r, "hum-control").apply { isDaemon = true } }
+        s.createContext("/rpc") { ex ->
+            val response: Pair<Int, RpcResponse> = try {
+                when {
+                    ex.requestMethod != "POST" -> 405 to RpcResponse(false, error = "POST only")
+                    ex.requestHeaders.getFirst(ControlFile.TOKEN_HEADER) != token -> 401 to RpcResponse(false, error = "bad token")
+                    else -> {
+                        val req = ControlJson.decodeFromString(RpcRequest.serializer(), ex.requestBody.readBytes().decodeToString())
+                        200 to RpcResponse(true, result = runBlocking { handler(req) })
+                    }
+                }
+            } catch (e: RpcException) {
+                200 to RpcResponse(false, error = e.message)
+            } catch (e: Exception) {
+                200 to RpcResponse(false, error = e.message ?: e::class.simpleName)
+            }
+            val bytes = ControlJson.encodeToString(RpcResponse.serializer(), response.second).encodeToByteArray()
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(response.first, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        s.start()
+        server = s
+        return this
+    }
+
+    fun stop() {
+        server?.stop(0)
+        server = null
+    }
+}
+
+class ControlClient(private val info: ControlInfo) {
+    private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()
+
+    fun call(method: String, params: JsonObject = JsonObject(emptyMap()), timeout: Duration = Duration.ofMinutes(6)): RpcResponse {
+        val body = ControlJson.encodeToString(RpcRequest.serializer(), RpcRequest(method, params))
+        val req = HttpRequest.newBuilder(URI("http://127.0.0.1:${info.port}/rpc"))
+            .timeout(timeout)
+            .header("Content-Type", "application/json")
+            .header(ControlFile.TOKEN_HEADER, info.token)
+            .POST(HttpRequest.BodyPublishers.ofString(body))
+            .build()
+        val res = http.send(req, HttpResponse.BodyHandlers.ofString())
+        return ControlJson.decodeFromString(RpcResponse.serializer(), res.body())
+    }
+}
