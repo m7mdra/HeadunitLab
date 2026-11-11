@@ -40,6 +40,18 @@ class DhuArgsTest {
     }
 }
 
+class MirrorArgsTest {
+    @Test
+    fun defaultTemplateKeepsWindowTitleAsOneArg() {
+        assertEquals(
+            listOf("-s", "R9AMC1BF8VJ", "--window-title", "SM G973F (R9AMC1BF8VJ)", "--stay-awake"),
+            com.headunitmanager.mirror.MirrorArgs.build(
+                com.headunitmanager.model.AppSettings.DEFAULT_MIRROR_ARGS, "R9AMC1BF8VJ", "SM G973F",
+            ),
+        )
+    }
+}
+
 class PortAllocatorTest {
     @Test
     fun usesPreferredWhenFree() {

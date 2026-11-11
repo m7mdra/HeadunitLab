@@ -36,6 +36,17 @@ object SdkLocator {
             .firstOrNull { it.canExecute() }?.absolutePath
             ?: findOnPath("desktop-head-unit$exe")
 
+    /** scrcpy from PATH, Homebrew, snap, winget or scoop. */
+    fun findScrcpy(): String? {
+        val home = System.getProperty("user.home")
+        val extra = listOfNotNull(
+            "/snap/bin/scrcpy",
+            System.getenv("LOCALAPPDATA")?.let { "$it/Microsoft/WinGet/Links/scrcpy.exe" },
+            "$home/scoop/shims/scrcpy.exe",
+        ).map(::File)
+        return findOnPath("scrcpy$exe") ?: extra.firstOrNull { it.canExecute() }?.absolutePath
+    }
+
     /**
      * GUI apps launched from Finder/Dock don't inherit the shell PATH, so we also check common
      * Homebrew locations explicitly.

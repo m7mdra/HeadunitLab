@@ -73,6 +73,34 @@ class AdbParserTest {
     }
 
     @Test
+    fun parsesResolvedComponent() {
+        val brief = """
+            priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false
+            com.google.android.projection.gearhead/.companion.settings.DefaultSettingsActivity
+        """.trimIndent()
+        assertEquals(
+            "com.google.android.projection.gearhead/.companion.settings.DefaultSettingsActivity",
+            AdbParser.parseResolvedComponent(brief),
+        )
+        assertEquals(
+            "com.google.android.projection.gearhead/com.google.android.apps.auto.Foo\$Bar",
+            AdbParser.parseResolvedComponent("com.google.android.projection.gearhead/com.google.android.apps.auto.Foo\$Bar\n"),
+        )
+        assertNull(AdbParser.parseResolvedComponent("No activity found"))
+        assertNull(AdbParser.parseResolvedComponent(""))
+    }
+
+    @Test
+    fun detectsFailedActivityLaunches() {
+        // monkey on Android 10+, where Android Auto has no launcher icon
+        assertTrue(AdbParser.launchFailed("  bash arg: -p\n** No activities found to run, monkey aborted."))
+        assertTrue(AdbParser.launchFailed("Error: Activity class {com.google.android.projection.gearhead/x} does not exist."))
+        assertTrue(AdbParser.launchFailed("Error: Activity not started, unable to resolve Intent { act=foo }"))
+        assertFalse(AdbParser.launchFailed("Starting: Intent { act=com.android.settings.action.IA_SETTINGS pkg=com.google.android.projection.gearhead }"))
+        assertFalse(AdbParser.launchFailed("Events injected: 1\n## Network stats: elapsed time=12ms"))
+    }
+
+    @Test
     fun netstatFallback() {
         val ns = """
             Proto Recv-Q Send-Q Local Address           Foreign Address         State

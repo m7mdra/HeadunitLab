@@ -29,6 +29,7 @@ fun App(manager: DeviceManager) {
     val settings by manager.settings.collectAsState()
     val adbError by manager.adbError.collectAsState()
     val logs by manager.logs.collectAsState()
+    val mirrorAvailable by manager.mirrorAvailable.collectAsState()
 
     var selectedSerial by remember { mutableStateOf<String?>(null) }
     var showProfiles by remember { mutableStateOf(false) }
@@ -83,6 +84,8 @@ fun App(manager: DeviceManager) {
                 onFocus = manager::focus,
                 onOpenAndroidAuto = manager::openAndroidAuto,
                 onAssignProfile = manager::assignProfile,
+                mirrorAvailable = mirrorAvailable,
+                onToggleMirror = manager::toggleMirror,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
 
@@ -111,6 +114,7 @@ fun App(manager: DeviceManager) {
             settings = settings,
             detectedAdb = manager.resolvedAdbPath(),
             detectedDhu = manager.resolvedDhuPath(),
+            detectedMirror = manager.resolvedMirrorPath(),
             onSave = { s -> manager.updateSettings { s } },
             onDismiss = { showSettings = false },
         )

@@ -76,6 +76,27 @@ object AdbParser {
         }
     }
 
+    private val componentRegex = Regex("^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$")
+
+    /**
+     * Extracts the component from `cmd package resolve-activity --brief` output, whose last line is
+     * `package/activity` (or "No activity found" when nothing matches).
+     */
+    fun parseResolvedComponent(output: String): String? =
+        output.lineSequence().map { it.trim() }.lastOrNull { it.isNotEmpty() }?.takeIf { componentRegex.matches(it) }
+
+    /**
+     * `am start` and `monkey` exit with 0 even when nothing was launched, so the
+     * output has to be inspected.
+     */
+    fun launchFailed(output: String): Boolean {
+        val o = output.lowercase()
+        return listOf(
+            "error", "exception", "no activities found", "aborted", "does not exist",
+            "unable to resolve", "not found", "permission denial",
+        ).any { it in o }
+    }
+
     /** Parses `adb forward --list`: `<serial> tcp:<local> tcp:<remote>` -> list of (serial, local port). */
     fun parseForwardList(output: String): List<Pair<String, Int>> =
         output.lineSequence()

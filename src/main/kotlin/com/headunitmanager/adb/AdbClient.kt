@@ -71,6 +71,12 @@ class AdbClient(
         return AdbParser.isPortListeningNetstat(ns.stdout, port)
     }
 
+    /** Asks the package manager which activity of [pkg] handles [intentArgs] (e.g. `-a ACTION -c CATEGORY`). */
+    suspend fun resolveActivity(serial: String, intentArgs: String, pkg: String): String? {
+        val r = shell(serial, "cmd package resolve-activity --brief $intentArgs $pkg")
+        return if (r.ok) AdbParser.parseResolvedComponent(r.stdout) else null
+    }
+
     suspend fun isPackageInstalled(serial: String, pkg: String): Boolean =
         shell(serial, "pm path $pkg").stdout.contains("package:")
 }

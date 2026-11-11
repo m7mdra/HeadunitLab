@@ -41,6 +41,8 @@ fun DeviceList(
     onFocus: (String) -> Unit,
     onOpenAndroidAuto: (String) -> Unit,
     onAssignProfile: (String, String) -> Unit,
+    mirrorAvailable: Boolean,
+    onToggleMirror: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (rows.isEmpty()) {
@@ -71,6 +73,8 @@ fun DeviceList(
                 onFocus = { onFocus(row.device.serial) },
                 onOpenAndroidAuto = { onOpenAndroidAuto(row.device.serial) },
                 onAssignProfile = { onAssignProfile(row.device.serial, it) },
+                mirrorAvailable = mirrorAvailable,
+                onToggleMirror = { onToggleMirror(row.device.serial) },
             )
         }
     }
@@ -109,6 +113,8 @@ private fun DeviceCard(
     onFocus: () -> Unit,
     onOpenAndroidAuto: () -> Unit,
     onAssignProfile: (String) -> Unit,
+    mirrorAvailable: Boolean,
+    onToggleMirror: () -> Unit,
 ) {
     val d = row.device
     val status = HeadunitTheme.status
@@ -166,10 +172,15 @@ private fun DeviceCard(
                     StatusPill("HU server ${serverLabel(row.serverStatus)}", serverTone(row.serverStatus, status))
                 }
                 SessionPill(row.session, status)
+                if (row.mirroring) StatusPill("Mirroring", Tone(colors.onTertiaryContainer, colors.tertiaryContainer), pulsing = true)
             }
         }
 
         Spacer(Modifier.width(12.dp))
+        if (mirrorAvailable && d.state.isUsable) {
+            MirrorButton(row.mirroring, onToggleMirror)
+            Spacer(Modifier.width(8.dp))
+        }
         ProfilePicker(row.profile, profiles, enabled = !running, onAssignProfile)
         Spacer(Modifier.width(10.dp))
         Actions(row, onStart, onStop, onFocus, onOpenAndroidAuto)
@@ -225,6 +236,34 @@ private fun Actions(
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Start")
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MirrorButton(mirroring: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(if (mirroring) "Stop screen mirroring" else "Mirror device screen (scrcpy)") } },
+        state = rememberTooltipState(),
+    ) {
+        if (mirroring) {
+            FilledTonalIconButton(
+                onClick = onClick,
+                shape = MaterialTheme.shapes.small,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = colors.tertiaryContainer,
+                    contentColor = colors.onTertiaryContainer,
+                ),
+            ) { Icon(Icons.Default.StopScreenShare, "Stop mirroring", Modifier.size(20.dp)) }
+        } else {
+            OutlinedIconButton(
+                onClick = onClick,
+                shape = MaterialTheme.shapes.small,
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline),
+            ) { Icon(Icons.Default.ScreenShare, "Mirror screen", Modifier.size(20.dp), tint = colors.onSurfaceVariant) }
         }
     }
 }

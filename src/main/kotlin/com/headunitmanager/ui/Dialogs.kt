@@ -165,6 +165,7 @@ fun SettingsDialog(
     settings: AppSettings,
     detectedAdb: String,
     detectedDhu: String,
+    detectedMirror: String?,
     onSave: (AppSettings) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -173,8 +174,10 @@ fun SettingsDialog(
     var poll by remember { mutableStateOf(settings.pollIntervalMs.toString()) }
     var focus by remember { mutableStateOf(settings.focusOnStart) }
     var autoStop by remember { mutableStateOf(settings.autoStopOnDisconnect) }
-    var openCmd by remember { mutableStateOf(settings.openAndroidAutoCommand) }
+    var openCmd by remember { mutableStateOf(settings.customOpenAndroidAutoCommand) }
     var theme by remember { mutableStateOf(settings.themeMode) }
+    var mirrorPath by remember { mutableStateOf(settings.mirrorPath) }
+    var mirrorArgs by remember { mutableStateOf(settings.mirrorArgsTemplate) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -188,7 +191,9 @@ fun SettingsDialog(
                         adbPath = adb.trim(), dhuPath = dhu.trim(),
                         pollIntervalMs = poll.toLongOrNull()?.coerceIn(500, 60_000) ?: settings.pollIntervalMs,
                         focusOnStart = focus, autoStopOnDisconnect = autoStop, themeMode = theme,
-                        openAndroidAutoCommand = openCmd.trim().ifBlank { AppSettings.DEFAULT_OPEN_AA_COMMAND },
+                        customOpenAndroidAutoCommand = openCmd.trim(),
+                        mirrorPath = mirrorPath.trim(),
+                        mirrorArgsTemplate = mirrorArgs.trim().ifBlank { AppSettings.DEFAULT_MIRROR_ARGS },
                     ),
                 )
                 onDismiss()
@@ -221,6 +226,19 @@ fun SettingsDialog(
                 SectionTitle("Tools")
                 PathField("adb path", adb, { adb = it }, "Auto: $detectedAdb")
                 PathField("desktop-head-unit path", dhu, { dhu = it }, "Auto: $detectedDhu")
+                Spacer(Modifier.height(4.dp))
+                SectionTitle("Screen mirroring")
+                PathField(
+                    "scrcpy path", mirrorPath, { mirrorPath = it },
+                    detectedMirror?.let { "Auto: $it" } ?: "scrcpy not found — install it (brew install scrcpy) or set a path",
+                )
+                OutlinedTextField(
+                    mirrorArgs, { mirrorArgs = it },
+                    label = { Text("Mirroring arguments") },
+                    supportingText = { Text("Placeholders: {serial} {name}. The app's adb is passed to scrcpy via the ADB variable.") },
+                    singleLine = true, shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(4.dp))
                 SectionTitle("Behaviour")
                 OutlinedTextField(poll, { poll = it.filter(Char::isDigit) }, label = { Text("Device poll interval (ms)") }, singleLine = true, shape = MaterialTheme.shapes.small)
                 LabeledSwitch("Bring DHU window to front on start", focus) { focus = it }
@@ -228,12 +246,13 @@ fun SettingsDialog(
                 Spacer(Modifier.height(4.dp))
                 SectionTitle("Open Android Auto")
                 Text(
-                    "Shown when the head unit server isn't running. Opens Android Auto; the user then picks " +
-                        "⋮ → Start head unit server.",
+                    "Shown when the head unit server isn't running. Opens Android Auto settings; the user then picks " +
+                        "⋮ → Start head unit server. The activity is found through the package manager automatically; " +
+                        "add your own command to try it first.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(shape = MaterialTheme.shapes.small, value = openCmd, onValueChange = { openCmd = it }, label = { Text("adb shell command") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(shape = MaterialTheme.shapes.small, value = openCmd, onValueChange = { openCmd = it }, label = { Text("Custom adb shell command (optional)") }, placeholder = { Text(AppSettings.OPEN_ANDROID_AUTO_FALLBACK) }, modifier = Modifier.fillMaxWidth())
             }
         },
     )

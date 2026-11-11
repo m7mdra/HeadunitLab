@@ -19,8 +19,14 @@ A desktop app (macOS / Linux / Windows, Kotlin + Compose Multiplatform) for runn
   reused and left in place on Stop.
 - **Per-device profiles**: DHU `.ini` config, preferred host port, device port, argument template, and
   emulator forwarding mode (`adb forward` or `adb emu redir`).
-- **Open Android Auto**: shown when the head unit server isn't running. It opens Android Auto on the device;
-  the user then picks ⋮ → *Start head unit server*. The status updates on the next poll.
+- **Open Android Auto**: shown when the head unit server isn't running. It asks the device's package manager
+  (`cmd package resolve-activity`) which Android Auto activity handles the settings intent and starts it with
+  `am start -n`, so it keeps working if Google renames activities. Android 10+ has no Android Auto launcher icon,
+  so a plain launcher intent isn't enough there. The user then picks ⋮ → *Start head unit server*; the status
+  updates on the next poll.
+- **Screen mirroring**: if [scrcpy](https://github.com/Genymobile/scrcpy) is installed (`brew install scrcpy`),
+  each device gets a Mirror button. scrcpy is started with the same adb as the app (`ADB` environment variable),
+  and its path and arguments can be changed in Settings. The button is hidden when scrcpy isn't found.
 - **Stop / cleanup**: kills DHU and removes the forwards the app created. This also happens when a device
   disconnects and when the app quits.
 - Per-device DHU log pane (terminal style, collapsible).

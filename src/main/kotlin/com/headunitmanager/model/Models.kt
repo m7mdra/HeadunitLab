@@ -95,16 +95,34 @@ data class AppSettings(
     val focusOnStart: Boolean = true,
     /** Stop DHU + remove forward when its device disappears. */
     val autoStopOnDisconnect: Boolean = true,
+    /** Screen mirroring tool (scrcpy or compatible). Blank = auto-detect scrcpy. */
+    val mirrorPath: String = "",
+    /** Placeholders: {serial}, {name}. */
+    val mirrorArgsTemplate: String = DEFAULT_MIRROR_ARGS,
     /**
-     * Opens Android Auto on the device; the user then picks ⋮ → "Start head unit server".
-     * (Google documents no adb command to start the server itself.)
+     * Optional `adb shell` command that opens Android Auto, tried before the built-in ones.
+     * The user then picks ⋮ → "Start head unit server" (Google documents no adb command for that).
      */
-    val openAndroidAutoCommand: String = DEFAULT_OPEN_AA_COMMAND,
+    val customOpenAndroidAutoCommand: String = "",
 ) {
     companion object {
+        const val DEFAULT_MIRROR_ARGS = "-s {serial} --window-title \"{name} ({serial})\" --stay-awake"
         const val AA_PACKAGE = "com.google.android.projection.gearhead"
-        const val DEFAULT_OPEN_AA_COMMAND =
-            "monkey -p $AA_PACKAGE -c android.intent.category.LAUNCHER 1"
+
+        /**
+         * Intents resolved through the package manager (`cmd package resolve-activity`) against the
+         * Android Auto package, in order. The first one that resolves is started with `am start -n`.
+         * Since Android 10 Android Auto has no launcher icon, so MAIN/LAUNCHER only helps on older devices.
+         */
+        val OPEN_ANDROID_AUTO_INTENTS = listOf(
+            "-a com.android.settings.action.IA_SETTINGS",
+            "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER",
+            "-a android.intent.action.APPLICATION_PREFERENCES",
+        )
+
+        /** Last resort when nothing resolves: a component name known from current Android Auto builds. */
+        const val OPEN_ANDROID_AUTO_FALLBACK =
+            "am start -n $AA_PACKAGE/.companion.settings.DefaultSettingsActivity"
     }
 }
 
@@ -133,4 +151,5 @@ data class DeviceRow(
     val profile: HeadunitProfile,
     val serverStatus: ServerStatus,
     val session: SessionStatus,
+    val mirroring: Boolean = false,
 )

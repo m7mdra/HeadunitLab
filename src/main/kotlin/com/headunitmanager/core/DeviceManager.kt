@@ -1,8 +1,10 @@
 package com.headunitmanager.core
 
 import com.headunitmanager.adb.AdbClient
+import com.headunitmanager.adb.AdbParser
 import com.headunitmanager.dhu.DhuLauncher
 import com.headunitmanager.dhu.DhuProcess
+import com.headunitmanager.mirror.MirrorLauncher
 import com.headunitmanager.model.AdbDevice
 import com.headunitmanager.model.AppSettings
 import com.headunitmanager.model.DeviceRow
@@ -57,6 +59,13 @@ class DeviceManager(
     private val serverStatus = MutableStateFlow<Map<String, ServerStatus>>(emptyMap())
     private val sessionStatus = MutableStateFlow<Map<String, SessionStatus>>(emptyMap())
 
+    private val mirroring = MutableStateFlow<Set<String>>(emptySet())
+    private val mirrorProcesses = java.util.concurrent.ConcurrentHashMap<String, Process>()
+
+    private val _mirrorAvailable = MutableStateFlow(false)
+    /** True when scrcpy (or the configured mirroring tool) is installed. */
+    val mirrorAvailable: StateFlow<Boolean> = _mirrorAvailable.asStateFlow()
+
     private val _adbError = MutableStateFlow<String?>(null)
     val adbError: StateFlow<String?> = _adbError.asStateFlow()
 
@@ -69,19 +78,21 @@ class DeviceManager(
     val messages: SharedFlow<String> = _messages
 
     val rows: StateFlow<List<DeviceRow>> =
-        combine(devices, serverStatus, sessionStatus, persisted) { devs, servers, sessions, state ->
+        combine(devices, serverStatus, sessionStatus, persisted, mirroring) { devs, servers, sessions, state, mirrored ->
             devs.map { d ->
                 DeviceRow(
                     device = d,
                     profile = state.profileFor(d.serial),
                     serverStatus = servers[d.serial] ?: ServerStatus.UNKNOWN,
                     session = sessions[d.serial] ?: SessionStatus.Idle,
+                    mirroring = d.serial in mirrored,
                 )
             }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val adb = AdbClient(adbPath = ::resolvedAdbPath)
     private val launcher = DhuLauncher(dhuPath = ::resolvedDhuPath)
+    private val mirrorLauncher = MirrorLauncher(mirrorPath = ::resolvedMirrorPath, adbPath = ::resolvedAdbPath)
 
     private class ActiveSession(
         val device: AdbDevice,
@@ -106,12 +117,16 @@ class DeviceManager(
     fun resolvedDhuPath(): String =
         settings.value.dhuPath.ifBlank { SdkLocator.findDhu() ?: "desktop-head-unit" }
 
+    fun resolvedMirrorPath(): String? =
+        settings.value.mirrorPath.ifBlank { null } ?: SdkLocator.findScrcpy()
+
     // ---------------------------------------------------------------- polling
 
     fun startPolling() {
         scope.launch {
             log(GLOBAL_LOG, "adb: ${resolvedAdbPath()}")
             log(GLOBAL_LOG, "DHU: ${resolvedDhuPath()}")
+            log(GLOBAL_LOG, "Mirroring: ${resolvedMirrorPath() ?: "scrcpy not found"}")
             while (isActive) {
                 refresh()
                 delay(settings.value.pollIntervalMs.coerceAtLeast(500))
@@ -120,6 +135,7 @@ class DeviceManager(
     }
 
     suspend fun refresh() {
+        _mirrorAvailable.value = mirrorLauncher.isAvailable()
         val list = try {
             adb.listDevices().also { _adbError.value = null }
         } catch (e: Exception) {
@@ -132,8 +148,10 @@ class DeviceManager(
     }
 
     private suspend fun handleDisconnects(list: List<AdbDevice>) {
-        if (!settings.value.autoStopOnDisconnect) return
         val usable = list.filter { it.state.isUsable }.map { it.serial }.toSet()
+        // scrcpy can't outlive its device; stop our handle on it either way.
+        mirrorProcesses.keys.filter { it !in usable }.forEach(::stopMirror)
+        if (!settings.value.autoStopOnDisconnect) return
         val gone = sessionsLock.withLock { active.keys.filter { it !in usable } }
         gone.forEach { serial ->
             log(serial, "Device disconnected — stopping DHU")
@@ -167,15 +185,73 @@ class DeviceManager(
                     notify(serial, "Android Auto is not installed on $serial")
                     return@launch
                 }
-                val cmd = settings.value.openAndroidAutoCommand
-                log(serial, "$ adb -s $serial shell $cmd")
-                val r = adb.shell(serial, cmd)
-                if (r.combined.isNotBlank()) log(serial, r.combined)
-                notify(serial, SERVER_HINT)
+                suspend fun tryCommand(cmd: String): Boolean {
+                    log(serial, "$ adb -s $serial shell $cmd")
+                    val r = adb.shell(serial, cmd)
+                    if (r.combined.isNotBlank()) log(serial, r.combined)
+                    return r.ok && !AdbParser.launchFailed(r.combined)
+                }
+
+                suspend fun tryResolved(): Boolean {
+                    for (intent in AppSettings.OPEN_ANDROID_AUTO_INTENTS) {
+                        val component = adb.resolveActivity(serial, intent, AppSettings.AA_PACKAGE)
+                        log(serial, "resolve-activity $intent → ${component ?: "no match"}")
+                        if (component != null && tryCommand("am start -n $component")) return true
+                    }
+                    return false
+                }
+
+                val custom = settings.value.customOpenAndroidAutoCommand.trim()
+                val opened = (custom.isNotEmpty() && tryCommand(custom)) ||
+                    tryResolved() ||
+                    tryCommand(AppSettings.OPEN_ANDROID_AUTO_FALLBACK)
+                if (opened) notify(serial, SERVER_HINT)
+                else notify(serial, "Couldn't open Android Auto on $serial — open it from Settings → Connected devices → Android Auto. See the device log for details.")
             } catch (e: Exception) {
                 notify(serial, "Couldn't open Android Auto: ${e.message}")
             }
         }
+    }
+
+    // ---------------------------------------------------------------- screen mirroring
+
+    fun toggleMirror(serial: String) {
+        if (mirrorProcesses.containsKey(serial)) stopMirror(serial) else startMirror(serial)
+    }
+
+    private fun startMirror(serial: String) {
+        val device = devices.value.firstOrNull { it.serial == serial } ?: return
+        try {
+            val ref = java.util.concurrent.atomic.AtomicReference<Process>()
+            val process = mirrorLauncher.launch(
+                serial = serial,
+                name = device.displayName,
+                argsTemplate = settings.value.mirrorArgsTemplate,
+                scope = scope,
+                onLog = { log(serial, "[mirror] $it") },
+                onExit = { code ->
+                    // Only clear state if this is still the current process for the device.
+                    val mine = ref.get()
+                    if (mine != null && mirrorProcesses.remove(serial, mine)) {
+                        mirroring.update { it - serial }
+                        log(serial, "Mirroring ended (code $code)")
+                        if (code != 0 && code != 143) notify(serial, "Mirroring for ${device.displayName} exited with code $code — see log")
+                    }
+                },
+            )
+            ref.set(process)
+            mirrorProcesses[serial] = process
+            mirroring.update { it + serial }
+        } catch (e: Exception) {
+            notify(serial, e.message ?: "Couldn't start mirroring")
+        }
+    }
+
+    private fun stopMirror(serial: String) {
+        val p = mirrorProcesses.remove(serial) ?: return
+        mirroring.update { it - serial }
+        p.destroy()
+        log(serial, "Mirroring stopped")
     }
 
     // ---------------------------------------------------------------- DHU sessions
@@ -296,6 +372,7 @@ class DeviceManager(
     fun shutdown() = runBlocking {
         val serials = sessionsLock.withLock { active.keys.toList() }
         serials.forEach { stop(it, reason = null) }
+        mirrorProcesses.keys.toList().forEach(::stopMirror)
         scope.cancel()
     }
 
