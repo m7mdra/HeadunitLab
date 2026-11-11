@@ -53,16 +53,27 @@ class RfbClientXvncTest {
     fun connectsAuthenticatesAndReceivesPixels() {
         val port = startXvnc("headunit")
         // Paint the root window solid red, then read it back over VNC.
+        // A visible root cursor makes the server send a Cursor pseudo-encoding update (shape) that must be parsed.
         ProcessBuilder("xsetroot", "-display", ":$display", "-solid", "#ff0000").start().waitFor(5, TimeUnit.SECONDS)
+        ProcessBuilder("xsetroot", "-display", ":$display", "-cursor_name", "left_ptr").start().waitFor(5, TimeUnit.SECONDS)
         val gotRed = CountDownLatch(1)
+        // Sample away from the centre: until the client sends a pointer event, the server still paints its
+        // pointer there (it doesn't yet know where the client's pointer is).
         val client = RfbClient("127.0.0.1", port, "headunit", onFrame = { c ->
-            if (c.pixels.isNotEmpty() && c.pixels[c.width * 100 + 160] == 0xffff0000.toInt()) gotRed.countDown()
+            if (c.pixels.isNotEmpty() && c.pixels[c.width * 190 + 300] == 0xffff0000.toInt()) gotRed.countDown()
         }).connect()
         try {
             assertEquals(320, client.width)
             assertEquals(200, client.height)
             assertTrue(gotRed.await(10, TimeUnit.SECONDS), "framebuffer never turned red")
             client.pointer(10, 10, 1); client.pointer(10, 10, 0); client.key(0xff0d, true); client.key(0xff0d, false)
+            // With the Cursor pseudo-encoding and our own pointer events, the server stops painting its pointer
+            // into the picture (that's what lagged behind the real mouse): no pointer pixels at its old or new spot.
+            client.pointer(160, 100, 0); client.pointer(250, 150, 0)
+            Thread.sleep(1500)
+            fun painted(cx: Int, cy: Int) = (cy - 2..cy + 12).sumOf { y -> (cx - 2..cx + 10).count { x -> client.pixels[client.width * y + x] != 0xffff0000.toInt() } }
+            assertEquals(0, painted(160, 100), "pointer still painted at its start position")
+            assertEquals(0, painted(250, 150), "pointer painted where the client moved it")
             assertTrue(client.isOpen)
         } finally { client.close() }
     }

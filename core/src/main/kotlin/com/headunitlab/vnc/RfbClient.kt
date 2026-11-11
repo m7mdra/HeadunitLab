@@ -82,8 +82,10 @@ class RfbClient(
         output.writeByte(0); output.write(ByteArray(3))
         output.write(byteArrayOf(32, 24, 0, 1)); output.writeShort(255); output.writeShort(255); output.writeShort(255)
         output.write(byteArrayOf(16, 8, 0)); output.write(ByteArray(3))
-        // SetEncodings: Raw, CopyRect, DesktopSize pseudo-encoding.
-        val encodings = intArrayOf(ENC_COPYRECT, ENC_RAW, ENC_DESKTOP_SIZE)
+        // SetEncodings: Raw, CopyRect, DesktopSize and Cursor pseudo-encodings. With Cursor, the server stops
+        // painting the pointer into the framebuffer (which made it lag a frame behind the real mouse); the local
+        // pointer is used instead.
+        val encodings = intArrayOf(ENC_COPYRECT, ENC_RAW, ENC_DESKTOP_SIZE, ENC_CURSOR)
         output.writeByte(2); output.writeByte(0); output.writeShort(encodings.size)
         encodings.forEach(output::writeInt)
         output.flush()
@@ -123,6 +125,8 @@ class RfbClient(
                 ENC_RAW -> readRaw(x, y, w, h)
                 ENC_COPYRECT -> copyRect(input.readUnsignedShort(), input.readUnsignedShort(), x, y, w, h)
                 ENC_DESKTOP_SIZE -> { width = w; height = h; pixels = IntArray(w * h) }
+                // Pointer shape (hotspot x,y): w*h pixels + 1-bit mask. Drawn locally by the OS pointer, so skipped.
+                ENC_CURSOR -> input.skipBytes(w * h * 4 + ((w + 7) / 8) * h)
                 else -> throw RfbException("Unexpected encoding $enc")
             }
         }
@@ -194,6 +198,7 @@ class RfbClient(
         const val ENC_RAW = 0
         const val ENC_COPYRECT = 1
         const val ENC_DESKTOP_SIZE = -223
+        const val ENC_CURSOR = -239
 
         /** VNC auth: DES-encrypt the challenge with the password (8 bytes, each byte's bits reversed). */
         fun vncAuthResponse(password: String, challenge: ByteArray): ByteArray {
