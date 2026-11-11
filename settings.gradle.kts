@@ -13,6 +13,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HeadunitManager"
+rootProject.name = "HeadunitLab"
 
 include(":core", ":app", ":cli")

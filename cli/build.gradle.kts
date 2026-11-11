@@ -1,4 +1,4 @@
-// `hum`: thin command-line client for the HeadunitManager engine.
+// `hlab`: thin command-line client for the Headunit Lab engine.
 plugins {
     kotlin("jvm")
     kotlin("plugin.serialization")
@@ -13,6 +13,6 @@ dependencies {
 }
 
 application {
-    applicationName = "hum"
-    mainClass.set("com.headunitmanager.cli.MainKt")
+    applicationName = "hlab"
+    mainClass.set("com.headunitlab.cli.MainKt")
 }

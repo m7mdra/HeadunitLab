@@ -6,7 +6,7 @@ plugins {
 }
 
 allprojects {
-    group = "com.headunitmanager"
+    group = "com.headunitlab"
     version = "1.1.0"
 }
 

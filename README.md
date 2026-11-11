@@ -1,9 +1,9 @@
-# HeadunitManager
+# Headunit Lab
 
 A desktop app and CLI (macOS / Linux / Windows, Kotlin + Compose Multiplatform) for running the Android Auto
 **Desktop Head Unit (DHU)** against many adb devices and emulators at the same time, and for driving those head
 units: day/night, driving restrictions, vehicle sensors, GPX routes, voice commands, screenshots.
-Everything in the app is also available from the **`hum`** command line, built for scripts and LLM agents.
+Everything in the app is also available from the **`hlab`** command line, built for scripts and LLM agents.
 
 | Dark | Light |
 |---|---|
@@ -47,7 +47,7 @@ Everything in the app is also available from the **`hum`** command line, built f
   Can be turned off in Settings (controls then show as a side panel in the main window).
 - **Device card ⋮ menu**: profile, screen mirroring (scrcpy), rename, auto-start, install APK, logcat, Open
   Android Auto, screenshot. The card itself keeps only status and Start/Stop.
-- **Head unit controls** (in the session window, or `hum`): Day/Night, Drive/Park
+- **Head unit controls** (in the session window, or `hlab`): Day/Night, Drive/Park
   (restrictions, gear, parking brake), head unit keys, speed / gear / fuel / parking brake, voice samples
   (`mic play`), screenshots and a raw DHU console. Commands go to DHU's stdin. If a command needs a sensor that
   the profile doesn't enable, you get a warning instead of silently ignored data.
@@ -57,8 +57,8 @@ Everything in the app is also available from the **`hum`** command line, built f
   (3 tries per minute). A manual Stop is respected until you start it again or reconnect.
 - **Start all / Stop all**, **window tiling** (each DHU gets its own position unless the profile sets one) and
   **device names** (aliases, also usable as CLI targets).
-- **Wireless debugging**: discover (mDNS), pair with a code and connect (Android 11+), from the Wi-Fi button or `hum`.
-- **Install APKs** by dropping them on a device card (or ⋮ → Install APK…, or `hum install all app.apk`).
+- **Wireless debugging**: discover (mDNS), pair with a code and connect (Android 11+), from the Wi-Fi button or `hlab`.
+- **Install APKs** by dropping them on a device card (or ⋮ → Install APK…, or `hlab install all app.apk`).
 - **Logcat** filtered to Android Auto and your app packages (Settings), in a Logcat tab next to the DHU log.
 - **USB (AOA) transport** per profile: `--usb=<serial>`, no head unit server or port forward needed.
 - Compact main window (820×560 by default): device list with Start all, Wi-Fi pairing and one ⚙ menu for
@@ -92,7 +92,7 @@ formula, whose runtime can crash once bundled (JetBrains/compose-multiplatform#3
 
 ## macOS permission for "bring to front"
 On macOS the DHU window is focused through AppleScript (System Events). The first time, macOS asks for
-permission. If focusing does nothing, allow HeadunitManager (or your terminal when using `./gradlew :app:run`) under
+permission. If focusing does nothing, allow Headunit Lab (or your terminal when using `./gradlew :app:run`) under
 **System Settings → Privacy & Security → Accessibility** and **Automation**.
 
 ## DHU arguments template
@@ -100,45 +100,51 @@ The default is `--adb={port} -c {config}`. Placeholders: `{port}` (host port), `
 `{serial}`. If the profile has no config, the `-c {config}` part is dropped. Relative config paths resolve
 against the DHU folder (e.g. `config/default_720p.ini`).
 
-## `hum` — command line
+## `hlab` — command line
 
-`hum` talks to the running app. If none is running, it starts a **headless engine** in the background
-(no window), so it also works on CI machines and over SSH. The GUI and `hum` always share one state: a session
+`hlab` talks to the running app. If none is running, it starts a **headless engine** in the background
+(no window), so it also works on CI machines and over SSH. The GUI and `hlab` always share one state: a session
 started from the CLI shows up in the window and the other way round.
 
 ```bash
-./gradlew :cli:installDist     # → cli/build/install/hum/bin/hum (add to PATH)
+./gradlew :cli:installDist
 ```
+This builds `cli/build/install/hlab/bin/hlab`. Put that folder on your PATH (zsh), then rerun `installDist` after
+pulling to update it:
+```bash
+echo 'export PATH="$HOME/StudioProjects/HeadunitManager/cli/build/install/hlab/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+```
+`hlab` needs Java 17+ (`export JAVA_HOME=$(/usr/libexec/java_home -v 21)` if it can't find one).
 
 ```text
-hum status                         devices, servers, sessions, routes
-hum start all | stop all           or a TARGET: serial, alias, unique part of the model, "all"
-hum night pixel | hum day pixel
-hum drive pixel | hum park pixel   restrictions + gear + parking brake
-hum speed pixel 80                 km/h      hum gear pixel D      hum fuel pixel 20 --range 90
-hum location pixel 24.7136 46.6753
-hum key pixel home                 home, back, media, navigation, call, …
-hum mic pixel navhome              DHU voice samples (hum mic --list)
-hum route pixel trip.gpx -x 5      play a GPX route (--loop, --kmh 50 when no timestamps)
-hum screenshot pixel [file.png]
-hum send pixel "restrict all; speed 15"   any DHU console command
-hum install all app.apk | hum logcat pixel | hum logs pixel --logcat -f
-hum discover | hum pair 192.168.1.23:41235 123456 | hum connect 192.168.1.23:37145
-hum profiles | hum assign pixel "Nav test" | hum alias R9AMC1BF8VJ pixel | hum autostart pixel on
-hum mirror pixel [--off] | hum open-aa pixel
-hum engine status | stop | run     hum rpc help   (raw API)
+hlab status                         devices, servers, sessions, routes
+hlab start all | stop all           or a TARGET: serial, alias, unique part of the model, "all"
+hlab night pixel | hlab day pixel
+hlab drive pixel | hlab park pixel   restrictions + gear + parking brake
+hlab speed pixel 80                 km/h      hlab gear pixel D      hlab fuel pixel 20 --range 90
+hlab location pixel 24.7136 46.6753
+hlab key pixel home                 home, back, media, navigation, call, …
+hlab mic pixel navhome              DHU voice samples (hlab mic --list)
+hlab route pixel trip.gpx -x 5      play a GPX route (--loop, --kmh 50 when no timestamps)
+hlab screenshot pixel [file.png]
+hlab send pixel "restrict all; speed 15"   any DHU console command
+hlab install all app.apk | hlab logcat pixel | hlab logs pixel --logcat -f
+hlab discover | hlab pair 192.168.1.23:41235 123456 | hlab connect 192.168.1.23:37145
+hlab profiles | hlab assign pixel "Nav test" | hlab alias R9AMC1BF8VJ pixel | hlab autostart pixel on
+hlab mirror pixel [--off] | hlab open-aa pixel
+hlab engine status | stop | run     hlab rpc help   (raw API)
 ```
 
 **For LLM agents and scripts:** add `--json` to any command for structured output. Exit code is `1` if anything
-failed. Human output uses `[ok]` / `[FAIL]` / `warning:` prefixes. `hum rpc help` lists every API method.
+failed. Human output uses `[ok]` / `[FAIL]` / `warning:` prefixes. `hlab rpc help` lists every API method.
 
 The engine listens on `127.0.0.1` only, on a random port, with a random token. Both are written to
 `control.json` in the app data folder (owner-only permissions). The app can also run without a window:
-`HeadunitManager --headless`. If the app is opened while a headless engine runs, the app takes over.
+`open -a "Headunit Lab" --args --headless` (or `./gradlew :app:run --args=--headless`). If the app is opened while a headless engine runs, the app takes over.
 
 ## DHU profiles
 DHU accepts several `-c` files and later ones override earlier ones. On every Start the app writes the profile's
-options to its own data folder (`…/HeadunitManager/generated/<profile>.ini`) and launches:
+options to its own data folder (`…/HeadunitLab/generated/<profile>.ini`) and launches:
 
 ```
 desktop-head-unit --adb=<port> -c <base .ini, optional> -c <generated .ini> [-t]
@@ -150,22 +156,25 @@ The profile editor shows the exact command and the generated `.ini`.
 ## Shared config (loaded at startup)
 Settings, profiles and device assignments are one JSON file. At startup the first match wins:
 
-1. `--config <file>`, e.g. `./gradlew :app:run --args="--config team/headunit-manager.json"`
-   or `open -a HeadunitManager --args --config ~/team/headunit-manager.json`
-2. the `HEADUNIT_MANAGER_CONFIG` environment variable
-3. `headunit-manager.json` in the folder the app is started from
+1. `--config <file>`, e.g. `./gradlew :app:run --args="--config team/headunit-lab.json"`
+   or `open -a "Headunit Lab" --args --config ~/team/headunit-lab.json`
+2. the `HEADUNIT_LAB_CONFIG` environment variable
+3. `headunit-lab.json` in the folder the app is started from
 4. the per-user file (below)
 
 Changes made in the app are saved back to that file, so it can be committed and shared with your team.
 Settings → *Configuration file* shows which file is in use, can **Export…** the current setup, and can
 **Import profiles…** from another file. Unset options are left out, so the file stays small.
-See [`docs/headunit-manager.example.json`](docs/headunit-manager.example.json).
+See [`docs/headunit-lab.example.json`](docs/headunit-lab.example.json).
+
+Formerly *HeadunitManager* / `hum`: the old `headunit-manager.json` file name and `HEADUNIT_MANAGER_CONFIG`
+variable still work, and existing data is moved to the new folder on first launch.
 
 ## Where data is stored
 Per-user default (when no shared config is used); generated DHU `.ini` files go in `generated/` next to it.
-- macOS: `~/Library/Application Support/HeadunitManager/state.json`
-- Linux: `~/.config/HeadunitManager/state.json`
-- Windows: `%APPDATA%\HeadunitManager\state.json`
+- macOS: `~/Library/Application Support/HeadunitLab/state.json`
+- Linux: `~/.config/HeadunitLab/state.json`
+- Windows: `%APPDATA%\HeadunitLab\state.json`
 
 ## Code layout
 ```
@@ -178,5 +187,5 @@ core/  engine, no UI dependencies
   route/     GPX parsing, route plan + playback
   model/ store/ platform/ mirror/
 app/   Compose desktop UI (device list, control panel, profile editor, dialogs); `--headless` mode
-cli/   `hum` (Clikt), a thin client of the control API
+cli/   `hlab` (Clikt), a thin client of the control API
 ```
