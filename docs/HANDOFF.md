@@ -77,15 +77,21 @@ docker run --rm --platform linux/amd64 --add-host=host.docker.internal:host-gate
 ```
 Expected reply `00 03 00 08 00 02 00 01 00 07 00 00` (version response, 1.7, OK).
 
-### If it works
-- Embed a VNC client view in the app (e.g. a Java RFB library) per session, replacing the docked DHU window
-  as an optional "embedded mode"; engine manages one container per device (start/stop, ports, `/tmp/dhu.in`
-  for console commands instead of stdin).
-- Consider noVNC/websockify in the image for a browser view.
-- Audio/mic are not forwarded (ALSA has no device in the container).
-
-### If it doesn't (too slow / input broken)
-Keep the current native mode (companion window docked to DHU). The spike branch can be dropped.
+### Built into the app (branch `embedded-dhu`)
+- Profile option **Display: Window | Embedded** (`HeadunitProfile.display`).
+- `core/container/ContainerRuntime`: finds `docker` (PATH, Docker Desktop, OrbStack), builds the image from the
+  bundled `docker/dhu` files (tag = hash of those files, so changes rebuild), runs one container per session
+  (`docker run --rm -t`, label `com.headunitlab.dhu=1`, random VNC password, VNC on a free 127.0.0.1 port),
+  mounts the generated profile `.ini` (and an absolute base `.ini`), removes leftovers on startup.
+- `ContainerDhu` implements the same `HeadUnit` interface as the native `DhuProcess`: console commands go
+  through `docker exec -i … cat > /tmp/dhu.in`, so controls, routes, sensors and `hlab` all work. Screenshots
+  are copied out with `docker cp`; voice samples use the copies in the image.
+- `core/vnc/RfbClient`: own RFB 3.8 client (VNC auth, Raw/CopyRect/DesktopSize, pointer/keys); tested
+  against a real TigerVNC Xvnc. `app/ui/VncView`: draws the framebuffer (aspect-fit), maps mouse/wheel/keys.
+- Session window in embedded mode = controls + DHU picture side by side; no window docking/raise needed.
+- Entrypoint now runs Xvnc with `-noreset` (otherwise every DHU restart drops all VNC viewers).
+- Verified in the Linux sandbox with a stand-in phone: container start, DHU "Waiting for phone" shown inside
+  the app, pointer mapping, console commands, stop/cleanup. Still to verify on the Mac with a real phone.
 
 ## Open items besides the spike
 - The Debian image was only built on the Mac; the cloud sandbox couldn't reach `deb.debian.org` (tested an

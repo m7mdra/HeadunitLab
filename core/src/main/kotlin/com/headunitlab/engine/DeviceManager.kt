@@ -7,7 +7,11 @@ import com.headunitlab.adb.MdnsService
 import com.headunitlab.adb.WirelessParser
 import com.headunitlab.dhu.DhuIni
 import com.headunitlab.dhu.DhuLauncher
-import com.headunitlab.dhu.DhuProcess
+import com.headunitlab.dhu.HeadUnit
+import com.headunitlab.container.ContainerDhu
+import com.headunitlab.container.ContainerRuntime
+import com.headunitlab.model.DisplayMode
+import com.headunitlab.model.VncEndpoint
 import com.headunitlab.mirror.MirrorLauncher
 import com.headunitlab.model.AdbDevice
 import com.headunitlab.model.AppSettings
@@ -180,6 +184,8 @@ class DeviceManager(
         generatedConfigDir = File(StateStore.appDataDir(), "generated"),
     )
     private val mirrorLauncher = MirrorLauncher(mirrorPath = ::resolvedMirrorPath, adbPath = ::resolvedAdbPath)
+    /** DHU in a Linux container, for profiles with the embedded display. */
+    val containers = ContainerRuntime(dockerPathSetting = { settings.value.dockerPath }, workDir = StateStore.appDataDir())
 
     private class ActiveSession(
         val device: AdbDevice,
@@ -189,7 +195,8 @@ class DeviceManager(
         val ownsForward: Boolean,
         val profile: HeadunitProfile,
         val slot: Int,
-        var dhu: DhuProcess? = null,
+        var vncPort: Int? = null,
+        var dhu: HeadUnit? = null,
         var stoppedByUser: Boolean = false,
     )
 
@@ -230,6 +237,8 @@ class DeviceManager(
                 mirrorLauncher.isAvailable() -> mirror
                 else -> "$mirror is not a working scrcpy — Mirror button hidden"
             })
+            // Containers left over from a crash would hold ports and the phones' head unit servers.
+            launch(Dispatchers.IO) { if (containers.problem() == null) containers.removeStale() }
             while (isActive) {
                 runCatching { refresh() }.onFailure { log(GLOBAL_LOG, "Refresh failed: ${it.message}") }
                 delay(settings.value.pollIntervalMs.coerceAtLeast(500))
@@ -423,12 +432,24 @@ class DeviceManager(
             if (!device.state.isUsable) return fail(serial, "Device is ${device.state.label.lowercase()}")
 
             val baseProfile = persisted.value.profileFor(serial)
-            if (!File(resolvedDhuPath()).canExecute()) {
+            val embedded = baseProfile.display == DisplayMode.EMBEDDED
+            if (!embedded && !File(resolvedDhuPath()).canExecute()) {
                 return fail(serial, "Desktop Head Unit not found. Install it via SDK Manager → SDK Tools → Android Auto Desktop Head Unit, or set its path in Settings.")
             }
             val usb = baseProfile.transport == Transport.USB && !device.isEmulator
             if (baseProfile.transport == Transport.USB && device.isEmulator) {
                 log(serial, "USB transport isn't possible for emulators — using adb")
+            }
+
+            if (embedded) {
+                if (usb) return fail(serial, "The embedded display needs the ADB transport (USB/AOA can't reach a container). Change the profile's transport or display.")
+                setSession(serial, SessionStatus.Starting("Checking Docker"))
+                containers.problem()?.let { return fail(serial, it) }
+                if (!containers.imageExists()) {
+                    setSession(serial, SessionStatus.Starting("Building DHU image (first time: a few minutes)"))
+                    log(serial, "Building the DHU container image ${containers.imageTag} — downloads Debian packages and DHU from Google")
+                    containers.buildImage { line -> log(serial, line) }
+                }
             }
 
             if (!usb) {
@@ -457,7 +478,12 @@ class DeviceManager(
 
             setSession(serial, SessionStatus.Starting("Launching DHU"))
             val created = session
-            val dhu = launcher.launch(
+            var vnc: VncEndpoint? = null
+            val dhu: HeadUnit = if (embedded) {
+                val (unit, endpoint) = launchEmbedded(serial, created, baseProfile)
+                vnc = endpoint
+                unit
+            } else launcher.launch(
                 serial = serial,
                 localPort = created.localPort,
                 profile = profile,
@@ -468,10 +494,10 @@ class DeviceManager(
             )
             created.dhu = dhu
             sessionsLock.withLock { active[serial] = created }
-            val running = SessionStatus.Running(created.localPort, dhu.pid)
+            val running = SessionStatus.Running(created.localPort, dhu.pid, vnc)
             setSession(serial, running)
 
-            if (settings.value.focusOnStart) {
+            if (settings.value.focusOnStart && dhu.windowed) {
                 scope.launch {
                     delay(1500) // give DHU time to create its window
                     if (dhu.isAlive) WindowFocuser.focus(dhu.pid)
@@ -485,6 +511,55 @@ class DeviceManager(
         } finally {
             sessionsLock.withLock { busy -= serial }
         }
+    }
+
+    /**
+     * Starts DHU in a container: the profile's generated .ini (window at 0,0 of the virtual screen) and an
+     * absolute base .ini are mounted read-only; a relative base .ini refers to DHU's own config folder in the
+     * image. The screen is published on a free localhost port with a random VNC password.
+     */
+    private suspend fun launchEmbedded(serial: String, session: ActiveSession, profile: HeadunitProfile): Pair<HeadUnit, VncEndpoint> {
+        val hostPort = session.localPort ?: throw IllegalStateException("No forwarded port")
+        val inContainer = profile.copy(dhu = profile.dhu.copy(windowLeft = 0, windowTop = 0))
+        val generated = launcher.writeGeneratedConfig(inContainer, serial)!!
+        val mounts = linkedMapOf(generated to "/config/profile.ini")
+        val args = mutableListOf<String>()
+        profile.configPath.trim().takeIf { it.isNotEmpty() }?.let { base ->
+            val f = File(base)
+            if (f.isAbsolute) { mounts[f] = "/config/base.ini"; args += listOf("-c", "/config/base.ini") }
+            else args += listOf("-c", base)
+        }
+        args += listOf("-c", "/config/profile.ini")
+
+        val reservedVnc = sessionsLock.withLock { active.values.mapNotNull { it.vncPort }.toSet() }
+        val vncPort = portAllocator.allocate(5901, reservedVnc)
+        session.vncPort = vncPort
+        val rnd = java.security.SecureRandom()
+        val password = (1..8).map { "abcdefghjkmnpqrstuvwxyz23456789"[rnd.nextInt(31)] }.joinToString("")
+        val name = ContainerRuntime.containerName(serial, hostPort)
+        containers.remove(name)
+
+        log(serial, "Container $name: DHU via host tcp:$hostPort, screen on VNC 127.0.0.1:$vncPort")
+        val process = containers.run(ContainerRuntime.RunSpec(name, hostPort, vncPort, password, mounts, args))
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.map { stripAnsi(it.trimEnd('\r')) }.filterNot { it.startsWith("ALSA lib") || it.isBlank() }.forEach { log(serial, it) }
+                }
+            }
+            val code = runCatching { process.waitFor() }.getOrDefault(-1)
+            onDhuExit(serial, session, code)
+        }
+        // Wait until the container's command pipe exists, so console commands work right away.
+        val ready = withTimeoutOrNull(30_000) {
+            while (process.isAlive && !containers.pipeReady(name)) delay(500)
+            process.isAlive
+        }
+        if (ready != true) {
+            runCatching { containers.remove(name) }
+            throw IllegalStateException("The DHU container didn't start — see the log")
+        }
+        return ContainerDhu(name, process, containers) to VncEndpoint("127.0.0.1", vncPort, password)
     }
 
     /**
@@ -532,7 +607,7 @@ class DeviceManager(
         if (now - prev < 1500) return
         lastRaise[serial] = now
         scope.launch {
-            val pid = sessionsLock.withLock { active[serial]?.dhu?.pid } ?: return@launch
+            val pid = sessionsLock.withLock { active[serial]?.dhu?.takeIf { it.windowed }?.pid } ?: return@launch
             WindowFocuser.raiseBehind(pid, ProcessHandle.current().pid())
             lastRaise[serial] = System.currentTimeMillis()
         }
@@ -545,7 +620,7 @@ class DeviceManager(
         moveJobs.remove(serial)?.cancel()
         moveJobs[serial] = scope.launch {
             delay(120)
-            val pid = sessionsLock.withLock { active[serial]?.dhu?.pid } ?: return@launch
+            val pid = sessionsLock.withLock { active[serial]?.dhu?.takeIf { it.windowed }?.pid } ?: return@launch
             if (!WindowMover.move(pid, x, y)) log(serial, "Couldn't move the DHU window (macOS: allow Accessibility for Headunit Lab)")
         }
     }
@@ -609,7 +684,7 @@ class DeviceManager(
 
     fun focus(serial: String) {
         scope.launch {
-            val pid = sessionsLock.withLock { active[serial]?.dhu?.pid } ?: return@launch
+            val pid = sessionsLock.withLock { active[serial]?.dhu?.takeIf { it.windowed }?.pid } ?: return@launch
             if (!WindowFocuser.focus(pid)) {
                 notify(serial, "Couldn't bring DHU to front (macOS: allow Headunit Lab under Privacy & Security → Accessibility/Automation)")
             }
@@ -618,7 +693,7 @@ class DeviceManager(
 
     // ================================================================ DHU console control
 
-    private suspend fun runningDhu(serial: String): DhuProcess? =
+    private suspend fun runningDhu(serial: String): HeadUnit? =
         sessionsLock.withLock { active[serial]?.dhu?.takeIf { it.isAlive } }
 
     /** Sensors enabled for the running session: the generated profile's plus those in its base .ini. */
@@ -656,8 +731,26 @@ class DeviceManager(
 
     fun voiceSamples(): List<File> = launcher.voiceSamples()
 
+    /** Sample names for the UI/CLI: from the local DHU, or DHU's standard set (also in the container image). */
+    fun voiceSampleNames(): List<String> = voiceSamples().map { it.nameWithoutExtension }.ifEmpty { VOICE_SAMPLES }
+
     /** Plays a DHU voice sample by name (`navhome`) or a .wav path. */
     suspend fun micPlay(serial: String, sample: String): ActionResult {
+        val box = runningDhu(serial) as? ContainerDhu
+        if (box != null) {
+            // Embedded: DHU's own samples are in the image; other .wav files are copied in first.
+            val local = File(sample).takeIf { it.isFile }
+            val inside = if (local != null) {
+                val dest = "/tmp/${safeName(local.name)}"
+                if (!containers.copyIn(box.name, local, dest)) return ActionResult.fail("Couldn't copy ${local.name} into the container")
+                dest
+            } else {
+                val name = sample.removeSuffix(".wav")
+                if (VOICE_SAMPLES.none { it.equals(name, ignoreCase = true) }) return ActionResult.fail("No voice sample \"$sample\". Available: ${VOICE_SAMPLES.joinToString()}")
+                "/opt/dhu/voice/${name.lowercase()}.wav"
+            }
+            return send(serial, "mic play $inside")
+        }
         val file = File(sample).takeIf { it.isFile }
             ?: voiceSamples().firstOrNull { it.nameWithoutExtension.equals(sample.removeSuffix(".wav"), ignoreCase = true) }
             ?: return ActionResult.fail("No voice sample \"$sample\". Available: ${voiceSamples().joinToString { it.nameWithoutExtension }}")
@@ -668,6 +761,20 @@ class DeviceManager(
     suspend fun screenshot(serial: String, path: String? = null): ActionResult {
         val target = File(path ?: File(StateStore.appDataDir(), "screenshots/${safeName(rowTitle(serial))}-${timestamp()}.png").path).absoluteFile
         target.parentFile.mkdirs()
+        (runningDhu(serial) as? ContainerDhu)?.let { box ->
+            // Embedded: DHU writes inside the container; copy the file out.
+            val inside = "/tmp/hl-shot-${System.nanoTime()}.png"
+            val r = send(serial, "screenshot $inside")
+            if (!r.ok) return r
+            val copied = withTimeoutOrNull(8_000) {
+                while (!containers.copyOut(box.name, inside, target)) delay(300)
+                true
+            } ?: false
+            if (copied) return ActionResult.ok(target.path)
+            // DHU explains in its log, e.g. "Don't have video focus - nothing to screenshot." (no phone projecting).
+            val reason = logs.value[serial].orEmpty().takeLast(10).lastOrNull { "[E]:" in it }?.substringAfter("[E]:")?.trim()
+            return ActionResult.fail(reason?.let { "DHU: $it" } ?: "DHU didn't write the screenshot")
+        }
         val r = send(serial, "screenshot ${target.path}")
         if (!r.ok) return r
         val written = withTimeoutOrNull(5_000) { while (!target.exists()) delay(200); true } ?: false
@@ -970,6 +1077,13 @@ class DeviceManager(
             "Android Auto opened. On the device: ⋮ menu → \"Start head unit server\" " +
                 "(if the menu item is missing, enable developer mode: tap Version 10×)."
         const val MAX_LOG_LINES = 2000
+        /** The .wav files shipped in DHU's voice folder. */
+        val VOICE_SAMPLES = listOf(
+            "navhome", "navwork", "navsoh", "navgoogle", "exitnav", "howlong", "showtraffic", "showalternateroute", "pause", "nextturn",
+        )
+        private val ANSI = Regex("\u001B\\[[0-9;]*[A-Za-z]")
+        /** DHU colours some log lines (container runs with a TTY); strip the escape codes. */
+        fun stripAnsi(s: String) = s.replace(ANSI, "")
         const val COMPANION_WIDTH = 380
         const val COMPANION_MIN_HEIGHT = 640
     }

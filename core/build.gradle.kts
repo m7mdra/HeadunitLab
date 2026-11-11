@@ -11,3 +11,11 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
 }
+
+// Bundle the DHU container build context (docker/dhu) so the app can build the image itself.
+tasks.processResources {
+    from(rootProject.file("docker/dhu")) {
+        into("dhu-container")
+        include("Dockerfile", "entrypoint.sh", "container.ini")
+    }
+}

@@ -28,6 +28,7 @@ fun SettingsDialog(
     detectedAdb: String,
     detectedDhu: String,
     detectedMirror: String?,
+    detectedDocker: String?,
     configFile: String,
     configSource: String,
     onExport: () -> Unit,
@@ -49,6 +50,7 @@ fun SettingsDialog(
     var showLog by remember { mutableStateOf(settings.showLog) }
     var logcatPkgs by remember { mutableStateOf(settings.logcatPackages.joinToString(", ")) }
     var mirrorPath by remember { mutableStateOf(settings.mirrorPath) }
+    var dockerPath by remember { mutableStateOf(settings.dockerPath) }
     var mirrorArgs by remember { mutableStateOf(settings.mirrorArgsTemplate) }
 
     AlertDialog(
@@ -71,6 +73,7 @@ fun SettingsDialog(
                         showLog = showLog,
                         logcatPackages = logcatPkgs.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() },
                         mirrorPath = mirrorPath.trim(),
+                        dockerPath = dockerPath.trim(),
                         mirrorArgsTemplate = mirrorArgs.trim().ifBlank { AppSettings.DEFAULT_MIRROR_ARGS },
                     ),
                 )
@@ -121,6 +124,10 @@ fun SettingsDialog(
                 SectionTitle("Tools")
                 PathField("adb path", adb, { adb = it }, "Auto: $detectedAdb")
                 PathField("desktop-head-unit path", dhu, { dhu = it }, "Auto: $detectedDhu")
+                PathField(
+                    "docker path (embedded display)", dockerPath, { dockerPath = it },
+                    detectedDocker?.let { "Auto: $it" } ?: "Docker not found — install Docker Desktop or OrbStack to use the embedded display",
+                )
                 Spacer(Modifier.height(4.dp))
                 SectionTitle("Screen mirroring")
                 PathField(

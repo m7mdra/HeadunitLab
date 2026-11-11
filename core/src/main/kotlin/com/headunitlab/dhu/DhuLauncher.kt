@@ -55,22 +55,33 @@ object DhuArgs {
     }
 }
 
-/** A running DHU process for one device. DHU reads console commands (day, night, speed 10, …) from stdin. */
-class DhuProcess(val serial: String, val localPort: Int?, val process: Process) {
-    val pid: Long get() = process.pid()
-    val isAlive: Boolean get() = process.isAlive
+/** A running head unit, native or in a container. Console commands: day, night, speed 10, … */
+interface HeadUnit {
+    val pid: Long
+    val isAlive: Boolean
+    /** True when DHU has its own OS window (focus / move / raise apply); false when embedded. */
+    val windowed: Boolean
+    fun send(command: String)
+    fun stop()
+}
+
+/** A running DHU process for one device. DHU reads console commands from stdin. */
+class DhuProcess(val serial: String, val localPort: Int?, val process: Process) : HeadUnit {
+    override val pid: Long get() = process.pid()
+    override val isAlive: Boolean get() = process.isAlive
+    override val windowed: Boolean = true
     private val stdin = process.outputStream.bufferedWriter()
 
     /** Sends one console command. Several can be joined with `;`. */
     @Synchronized
-    fun send(command: String) {
+    override fun send(command: String) {
         check(process.isAlive) { "DHU is not running" }
         stdin.write(command.trim())
         stdin.newLine()
         stdin.flush()
     }
 
-    fun stop() {
+    override fun stop() {
         if (!process.isAlive) return
         // Ask nicely first so DHU can release the connection, then terminate.
         runCatching { send("quit") }

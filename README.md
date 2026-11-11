@@ -47,6 +47,12 @@ Everything in the app is also available from the **`hlab`** command line, built 
   last session stops (Settings → "Dock this window…"). Focusing the controls window brings its DHU up right behind it.
   Closing the controls window stops the session (DHU closes too); the card's ↗ button raises the pair.
   Can be turned off in Settings (controls then show as a side panel in the main window).
+- **Embedded display (per profile)**: DHU runs in a small Linux container (Docker Desktop / OrbStack) and is shown
+  *inside* the session window, next to the controls, over a built-in VNC view: mouse, drag, wheel and keyboard
+  go to DHU. Nothing to dock or keep together. The app builds the image itself on first use (a few minutes:
+  Debian 12 slim + DHU downloaded from Google) and removes the containers on Stop / quit. Costs about one CPU core
+  per head unit (on Apple Silicon DHU runs under Rosetta with software rendering); no audio. Profiles →
+  General → Display → *Embedded*. Details in [`docker/dhu/README.md`](docker/dhu/README.md).
 - **Device card ⋮ menu**: profile, screen mirroring (scrcpy), rename, auto-start, install APK, logcat, Open
   Android Auto, screenshot. The card itself keeps only status and Start/Stop.
 - **Head unit controls** (in the session window, or `hlab`): Day/Night, Drive/Park

@@ -55,7 +55,14 @@ private fun SessionWindow(row: DeviceRow, layout: SessionLayout?, engine: Device
     val state = rememberWindowState(
         position = if (layout?.panelX != null && layout.panelY != null) WindowPosition(layout.panelX!!.dp, layout.panelY!!.dp)
         else WindowPosition.PlatformDefault,
-        size = DpSize((layout?.panelW ?: DeviceManager.COMPANION_WIDTH).dp, (layout?.panelH ?: DeviceManager.COMPANION_MIN_HEIGHT).dp),
+        size = run {
+            val panelW = layout?.panelW ?: DeviceManager.COMPANION_WIDTH
+            val panelH = layout?.panelH ?: DeviceManager.COMPANION_MIN_HEIGHT
+            // Embedded: DHU's screen sits inside this window, to the right of the controls.
+            if ((row.session as? SessionStatus.Running)?.vnc != null && layout != null)
+                DpSize((panelW + layout.dhuW).dp, maxOf(panelH, layout.dhuH).dp)
+            else DpSize(panelW.dp, panelH.dp)
+        },
     )
 
     Window(
@@ -92,13 +99,18 @@ private fun SessionWindow(row: DeviceRow, layout: SessionLayout?, engine: Device
         }
 
         HeadunitTheme(settings.themeMode) {
-            SessionPanel(row, engine)
+            val vnc = (row.session as? SessionStatus.Running)?.vnc
+            if (vnc == null) SessionPanel(row, engine)
+            else Row(Modifier.fillMaxSize()) {
+                SessionPanel(row, engine, Modifier.width(DeviceManager.COMPANION_WIDTH.dp).fillMaxHeight())
+                VncView(vnc, Modifier.weight(1f).fillMaxHeight())
+            }
         }
     }
 }
 
 @Composable
-private fun SessionPanel(row: DeviceRow, engine: DeviceManager) {
+private fun SessionPanel(row: DeviceRow, engine: DeviceManager, modifier: Modifier = Modifier.fillMaxSize()) {
     val serial = row.device.serial
     val logs by engine.logs.collectAsState()
     val colors = MaterialTheme.colorScheme
@@ -106,7 +118,7 @@ private fun SessionPanel(row: DeviceRow, engine: DeviceManager) {
     var logTab by remember { mutableStateOf(0) }
     var logOpen by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().background(colors.background)) {
+    Column(modifier.background(colors.background)) {
         // ---- header
         Column(Modifier.fillMaxWidth().background(colors.surfaceContainerHigh).padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

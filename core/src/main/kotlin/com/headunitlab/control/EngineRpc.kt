@@ -77,7 +77,7 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
                 }
                 "mic" -> results(targets(p).associateWith { engine.micPlay(it, p.req("sample")) })
                 "micSamples" -> buildJsonObject {
-                    putJsonArray("samples") { engine.voiceSamples().forEach { add(JsonPrimitive(it.nameWithoutExtension)) } }
+                    putJsonArray("samples") { engine.voiceSampleNames().forEach { add(JsonPrimitive(it)) } }
                 }
                 "screenshot" -> {
                     val s = engine.resolveTarget(p.req("target"))
@@ -170,12 +170,16 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
         put("emulator", r.device.isEmulator)
         put("profile", r.profile.name)
         put("transport", r.profile.transport.name.lowercase())
+        put("display", r.profile.display.name.lowercase())
         put("headUnitServer", r.serverStatus.name.lowercase())
         put("session", buildJsonObject {
             when (val s = r.session) {
                 SessionStatus.Idle -> put("state", "idle")
                 is SessionStatus.Starting -> { put("state", "starting"); put("step", s.step) }
-                is SessionStatus.Running -> { put("state", "running"); put("port", s.localPort); put("pid", s.pid) }
+                is SessionStatus.Running -> {
+                    put("state", "running"); put("port", s.localPort); put("pid", s.pid)
+                    s.vnc?.let { put("embedded", true); put("vncPort", it.port) }
+                }
                 is SessionStatus.Failed -> { put("state", "failed"); put("message", s.message) }
             }
         })

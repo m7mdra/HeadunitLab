@@ -140,6 +140,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
             detectedAdb = manager.resolvedAdbPath(),
             detectedDhu = manager.resolvedDhuPath(),
             detectedMirror = manager.resolvedMirrorPath(),
+            detectedDocker = com.headunitlab.container.ContainerRuntime.findDocker(),
             configFile = manager.store.file.absolutePath,
             configSource = manager.store.source.label,
             onExport = { pickSaveFile("Export Headunit Lab config", "headunit-lab.json")?.let { manager.exportConfig(java.io.File(it)) } },

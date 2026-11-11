@@ -125,7 +125,7 @@ fun ControlPanel(row: DeviceRow, engine: DeviceManager, modifier: Modifier = Mod
             }
         }
 
-        val samples = remember { engine.voiceSamples().map { it.nameWithoutExtension } }
+        val samples = remember { engine.voiceSampleNames() }
         if (samples.isNotEmpty()) {
             Group("Voice") {
                 @OptIn(ExperimentalLayoutApi::class)

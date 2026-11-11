@@ -24,11 +24,12 @@ socat TCP-LISTEN:5277,fork,reuseaddr,bind=127.0.0.1 "TCP:${ADB_HOST}:${ADB_PORT}
 
 # Virtual display + VNC server on :5900. Classic VNC password auth (what macOS Screen Sharing speaks);
 # run.sh publishes the port on 127.0.0.1 only. Viewers can't resize the screen away from DHU's size.
+# -noreset: without it the X server resets whenever DHU exits (retry loop), dropping every VNC viewer.
 printf '%s\n' "${VNC_PASSWORD:-headunit}" | vncpasswd -f > /tmp/vncpasswd
 # `docker start` keeps /tmp; a stale lock from the previous Xvnc would stop this one from starting.
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 Xvnc :1 -geometry "$GEOMETRY" -depth 24 -SecurityTypes VncAuth -PasswordFile /tmp/vncpasswd \
-  -localhost no -rfbport 5900 -AlwaysShared -AcceptSetDesktopSize=0 -desktop "Headunit Lab DHU" &
+  -localhost no -rfbport 5900 -AlwaysShared -AcceptSetDesktopSize=0 -noreset -desktop "Headunit Lab DHU" &
 export DISPLAY=:1
 sleep 1
 # Xvnc's root cursor is blank and DHU doesn't set one, so the pointer would be invisible over DHU.

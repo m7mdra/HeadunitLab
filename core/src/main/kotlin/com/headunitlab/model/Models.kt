@@ -57,6 +57,16 @@ enum class Transport {
     USB,
 }
 
+/** Where DHU is shown. */
+@Serializable
+enum class DisplayMode {
+    /** DHU's own native window, docked next to the controls window. */
+    WINDOW,
+
+    /** DHU runs in a Linux container (Docker) and is shown inside the controls window over VNC. */
+    EMBEDDED,
+}
+
 /** How the host port reaches the head unit server on the device. */
 @Serializable
 enum class ForwardMode {
@@ -92,6 +102,7 @@ data class HeadunitProfile(
     val argsTemplate: String = DEFAULT_ARGS_TEMPLATE,
     val forwardMode: ForwardMode = ForwardMode.ADB_FORWARD,
     val transport: Transport = Transport.ADB,
+    val display: DisplayMode = DisplayMode.WINDOW,
 ) {
     companion object {
         const val DEFAULT_HU_PORT = 5277
@@ -128,6 +139,8 @@ data class AppSettings(
     val showLog: Boolean = false,
     /** Extra app packages whose logcat output is shown (Android Auto is always included). */
     val logcatPackages: List<String> = emptyList(),
+    /** docker CLI for the embedded display mode. Blank = auto-detect (Docker Desktop, OrbStack, PATH). */
+    val dockerPath: String = "",
     /** Screen mirroring tool (scrcpy or compatible). Blank = auto-detect scrcpy. */
     val mirrorPath: String = "",
     /** Placeholders: {serial}, {name}. */
@@ -178,10 +191,13 @@ enum class ServerStatus { UNKNOWN, RUNNING, NOT_RUNNING }
 sealed interface SessionStatus {
     data object Idle : SessionStatus
     data class Starting(val step: String) : SessionStatus
-    /** [localPort] is null for USB (AOA) sessions. */
-    data class Running(val localPort: Int?, val pid: Long) : SessionStatus
+    /** [localPort] is null for USB (AOA) sessions; [vnc] is set for the embedded display mode. */
+    data class Running(val localPort: Int?, val pid: Long, val vnc: VncEndpoint? = null) : SessionStatus
     data class Failed(val message: String) : SessionStatus
 }
+
+/** Where to reach an embedded DHU's screen. */
+data class VncEndpoint(val host: String, val port: Int, val password: String)
 
 /** Everything the UI needs to render one device row. */
 data class DeviceRow(

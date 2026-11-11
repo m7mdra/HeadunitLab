@@ -241,6 +241,19 @@ private fun GeneralTab(p: HeadunitProfile, update: (HeadunitProfile) -> Unit) {
         }
     }
 
+    Section(
+        "Display",
+        "Window: DHU's own window, docked next to the controls. Embedded: DHU runs in a Linux container " +
+            "(needs Docker Desktop or OrbStack) and appears inside the session window — about one CPU core per " +
+            "head unit; the first start builds the image (a few minutes). No audio in embedded mode.",
+    ) {
+        Choice(
+            options = listOf(com.headunitlab.model.DisplayMode.WINDOW to "Window", com.headunitlab.model.DisplayMode.EMBEDDED to "Embedded"),
+            selected = p.display,
+            onSelect = { update(p.copy(display = it)) },
+        )
+    }
+
     Section("Transport", "USB (Android Open Accessory) needs no head unit server or port forward, but only works for physical phones and may interfere with adb on Windows.") {
         Choice(
             options = listOf(com.headunitlab.model.Transport.ADB to "ADB tunnel", com.headunitlab.model.Transport.USB to "USB (AOA)"),
