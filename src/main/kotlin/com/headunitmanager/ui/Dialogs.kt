@@ -23,149 +23,15 @@ import java.awt.FileDialog
 import java.awt.Frame
 
 @Composable
-fun ProfilesDialog(
-    profiles: List<HeadunitProfile>,
-    onSave: (HeadunitProfile) -> Unit,
-    onDelete: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var selectedId by remember { mutableStateOf(profiles.first().id) }
-    val selected = profiles.firstOrNull { it.id == selectedId } ?: profiles.first()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = MaterialTheme.shapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        confirmButton = { Button(onClick = onDismiss, shape = MaterialTheme.shapes.small) { Text("Done") } },
-        title = { Text("Headunit profiles") },
-        text = {
-            Row(Modifier.width(820.dp).height(460.dp)) {
-                Column(Modifier.width(220.dp).fillMaxHeight()) {
-                    LazyColumn(Modifier.weight(1f)) {
-                        items(profiles, key = { it.id }) { p ->
-                            ListItem(
-                                headlineContent = { Text(p.name, style = MaterialTheme.typography.titleSmall) },
-                                leadingContent = { Icon(Icons.Default.DirectionsCar, null, Modifier.size(18.dp)) },
-                                supportingContent = { Text(p.configPath.substringAfterLast('/').ifBlank { "DHU default" }) },
-                                colors = if (p.id == selected.id) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                                else ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                                modifier = Modifier.padding(vertical = 2.dp).clip(MaterialTheme.shapes.medium).clickable { selectedId = p.id },
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            val p = HeadunitProfile(name = "New profile")
-                            onSave(p); selectedId = p.id
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Icon(Icons.Default.Add, null); Text("Add profile") }
-                }
-                VerticalDivider(Modifier.padding(horizontal = 12.dp))
-                key(selected.id) {
-                    ProfileEditor(
-                        profile = selected,
-                        onSave = onSave,
-                        onDelete = if (selected.id == HeadunitProfile.DEFAULT_ID) null else {
-                            { onDelete(selected.id); selectedId = HeadunitProfile.DEFAULT_ID }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        },
-    )
-}
-
-@Composable
-private fun ProfileEditor(
-    profile: HeadunitProfile,
-    onSave: (HeadunitProfile) -> Unit,
-    onDelete: (() -> Unit)?,
-    modifier: Modifier,
-) {
-    var name by remember { mutableStateOf(profile.name) }
-    var config by remember { mutableStateOf(profile.configPath) }
-    var localPort by remember { mutableStateOf(profile.preferredLocalPort.toString()) }
-    var remotePort by remember { mutableStateOf(profile.remotePort.toString()) }
-    var args by remember { mutableStateOf(profile.argsTemplate) }
-    var mode by remember { mutableStateOf(profile.forwardMode) }
-
-    val lp = localPort.toIntOrNull()
-    val rp = remotePort.toIntOrNull()
-    val valid = name.isNotBlank() && lp != null && lp in 1024..65535 && rp != null && rp in 1..65535
-    val dirty = profile.copy(
-        name = name, configPath = config, preferredLocalPort = lp ?: 0, remotePort = rp ?: 0,
-        argsTemplate = args, forwardMode = mode,
-    ) != profile
-
-    Column(modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                config, { config = it },
-                label = { Text("DHU config (.ini)") },
-                placeholder = { Text("e.g. config/default_720p.ini — blank = DHU default") },
-                singleLine = true, modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = { pickFile("Choose DHU config")?.let { config = it } }) { Icon(Icons.Default.FolderOpen, "Browse") }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(
-                localPort, { localPort = it.filter(Char::isDigit) },
-                label = { Text("Preferred host port") },
-                supportingText = { Text("Next free port is used if taken") },
-                singleLine = true, modifier = Modifier.weight(1f),
-            )
-            OutlinedTextField(
-                remotePort, { remotePort = it.filter(Char::isDigit) },
-                label = { Text("Device port") },
-                supportingText = { Text("Head unit server, normally 5277") },
-                singleLine = true, modifier = Modifier.weight(1f),
-            )
-        }
-
-        OutlinedTextField(
-            args, { args = it },
-            label = { Text("DHU arguments") },
-            supportingText = {
-                Text("Placeholders: {port} {config} {serial}. Preview: " +
-                    DhuArgs.build(args, lp ?: 5277, config, "<serial>").joinToString(" "))
-            },
-            singleLine = true, modifier = Modifier.fillMaxWidth(),
-        )
-
-        Text("Emulator forwarding", style = MaterialTheme.typography.labelLarge)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(mode == ForwardMode.ADB_FORWARD, { mode = ForwardMode.ADB_FORWARD }); Text("adb forward (default)")
-            Spacer(Modifier.width(16.dp))
-            RadioButton(mode == ForwardMode.EMULATOR_REDIR, { mode = ForwardMode.EMULATOR_REDIR }); Text("adb emu redir")
-        }
-        Text("Physical devices always use adb forward.", style = MaterialTheme.typography.bodySmall)
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
-                enabled = valid && dirty,
-                onClick = {
-                    onSave(profile.copy(name = name.trim(), configPath = config.trim(), preferredLocalPort = lp!!,
-                        remotePort = rp!!, argsTemplate = args.trim(), forwardMode = mode))
-                },
-            ) { Text("Save") }
-            if (onDelete != null) {
-                OutlinedButton(onClick = onDelete) { Text("Delete") }
-            }
-        }
-    }
-}
-
-@Composable
 fun SettingsDialog(
     settings: AppSettings,
     detectedAdb: String,
     detectedDhu: String,
     detectedMirror: String?,
+    configFile: String,
+    configSource: String,
+    onExport: () -> Unit,
+    onImportProfiles: () -> Unit,
     onSave: (AppSettings) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -202,6 +68,23 @@ fun SettingsDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         text = {
             Column(Modifier.width(640.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionTitle("Configuration file")
+                Text(configFile, style = com.headunitmanager.ui.theme.MonoSmall)
+                Text(
+                    "Loaded from: $configSource. Changes are saved back to this file. Pick another at startup with " +
+                        "--config <file>, the HEADUNIT_MANAGER_CONFIG variable, or a headunit-manager.json in the launch folder.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onExport, shape = MaterialTheme.shapes.small) {
+                        Icon(Icons.Default.Upload, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Export…")
+                    }
+                    OutlinedButton(onClick = onImportProfiles, shape = MaterialTheme.shapes.small) {
+                        Icon(Icons.Default.Download, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Import profiles…")
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
                 SectionTitle("Appearance")
                 SingleChoiceSegmentedButtonRow {
                     ThemeMode.entries.forEachIndexed { i, m ->
@@ -259,7 +142,7 @@ fun SettingsDialog(
 }
 
 @Composable
-private fun PathField(label: String, value: String, onChange: (String) -> Unit, hint: String) {
+internal fun PathField(label: String, value: String, onChange: (String) -> Unit, hint: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         OutlinedTextField(
             value, onChange, label = { Text(label) }, singleLine = true,
@@ -272,7 +155,7 @@ private fun PathField(label: String, value: String, onChange: (String) -> Unit, 
 }
 
 @Composable
-private fun SectionTitle(text: String) {
+internal fun SectionTitle(text: String) {
     Text(
         text.uppercase(),
         style = MaterialTheme.typography.labelSmall,
@@ -281,14 +164,21 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-private fun LabeledSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun LabeledSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Switch(checked, onChange); Spacer(Modifier.width(10.dp)); Text(label)
     }
 }
 
-private fun pickFile(title: String): String? {
+internal fun pickFile(title: String): String? {
     val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+    dialog.isVisible = true
+    return dialog.file?.let { dialog.directory + it }
+}
+
+internal fun pickSaveFile(title: String, suggestedName: String): String? {
+    val dialog = FileDialog(null as Frame?, title, FileDialog.SAVE)
+    dialog.file = suggestedName
     dialog.isVisible = true
     return dialog.file?.let { dialog.directory + it }
 }

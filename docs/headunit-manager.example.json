@@ -1,0 +1,47 @@
+{
+    "settings": {
+        "themeMode": "SYSTEM",
+        "focusOnStart": true
+    },
+    "profiles": [
+        {
+            "id": "default",
+            "name": "Default"
+        },
+        {
+            "id": "car-720p-rotary",
+            "name": "720p rotary + cluster",
+            "configPath": "config/default_720p.ini",
+            "preferredLocalPort": 5280,
+            "dhu": {
+                "inputMode": "rotary",
+                "resolution": "1280x720",
+                "dpi": 200,
+                "marginHeight": 220,
+                "instrumentCluster": true,
+                "windowLeft": 40,
+                "windowTop": 40,
+                "fuelTypes": ["unleaded", "electric"],
+                "evConnectors": ["combo-2"],
+                "sensors": ["speed", "location", "night_mode", "gear"]
+            }
+        },
+        {
+            "id": "ev-1080p-touch",
+            "name": "EV 1080p touch",
+            "dhu": {
+                "inputMode": "touch",
+                "resolution": "1920x1080",
+                "dpi": 320,
+                "normalizeDpi": true,
+                "playbackStatus": true,
+                "fuelTypes": ["electric"],
+                "evConnectors": ["supercharger", "combo-1"],
+                "sensors": ["fuel", "speed", "parking_brake"],
+                "extraIni": "[display:cluster]\ndisplaytype = cluster\nresolution = 800x480\ndpi = 160",
+                "alwaysOnTop": true
+            }
+        }
+    ],
+    "assignments": {}
+}

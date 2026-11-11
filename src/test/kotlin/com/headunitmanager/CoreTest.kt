@@ -52,6 +52,23 @@ class MirrorArgsTest {
     }
 }
 
+class ScrcpyDetectionTest {
+    @Test
+    fun recognisesScrcpyVersionOutput() {
+        val out = "scrcpy 3.1 <https://github.com/Genymobile/scrcpy>\n\nDependencies (compiled / linked):\n - SDL: 2.30.9"
+        kotlin.test.assertTrue(com.headunitmanager.mirror.MirrorLauncher.isScrcpy(out))
+        kotlin.test.assertFalse(com.headunitmanager.mirror.MirrorLauncher.isScrcpy("Usage: ls [OPTION]... [FILE]..."))
+        kotlin.test.assertFalse(com.headunitmanager.mirror.MirrorLauncher.isScrcpy(null))
+    }
+
+    @Test
+    fun rejectsNonScrcpyExecutable() {
+        val launcher = com.headunitmanager.mirror.MirrorLauncher(mirrorPath = { "/bin/true" }, adbPath = { "adb" })
+        kotlin.test.assertFalse(launcher.isAvailable())
+        kotlin.test.assertFalse(com.headunitmanager.mirror.MirrorLauncher(mirrorPath = { null }, adbPath = { "adb" }).isAvailable())
+    }
+}
+
 class PortAllocatorTest {
     @Test
     fun usesPreferredWhenFree() {

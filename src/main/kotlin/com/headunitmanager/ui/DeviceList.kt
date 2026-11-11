@@ -311,7 +311,7 @@ private fun ProfilePicker(
                         Column {
                             Text(p.name, style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                p.configPath.substringAfterLast('/').ifBlank { "DHU default config" },
+                                p.summary(),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                             )

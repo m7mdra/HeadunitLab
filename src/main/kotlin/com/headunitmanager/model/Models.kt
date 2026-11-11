@@ -57,14 +57,20 @@ enum class ForwardMode {
  * A DHU launch profile. Assigned per device (by serial).
  *
  * [argsTemplate] placeholders: `{port}`, `{config}`, `{serial}`.
- * Tokens containing `{config}` are dropped when [configPath] is blank.
+ * `{config}` expands to every config file for the launch (base .ini first, then the generated one,
+ * so profile settings win); a preceding flag such as `-c` is repeated for each file.
  */
 @Serializable
 data class HeadunitProfile(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
-    /** DHU .ini file (resolution, dpi, night mode, input...). Blank = DHU default. */
+    /**
+     * Optional base DHU .ini, read only (e.g. `config/default_720p.ini`, relative to the DHU folder).
+     * Settings in [dhu] are layered on top of it.
+     */
     val configPath: String = "",
+    /** DHU options edited in the app; written to a generated .ini at launch. */
+    val dhu: DhuConfig = DhuConfig(),
     /** Preferred host port. If taken, the next free port is used. */
     val preferredLocalPort: Int = DEFAULT_HU_PORT,
     /** Port the head unit server listens on, on the device. */

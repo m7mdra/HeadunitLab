@@ -46,7 +46,7 @@ import java.time.format.DateTimeFormatter
  * The UI only observes [rows] / [settings] / [profiles] / [logs] and calls the action methods.
  */
 class DeviceManager(
-    private val store: StateStore = StateStore(),
+    val store: StateStore = StateStore(),
     private val portAllocator: PortAllocator = PortAllocator(),
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -91,7 +91,10 @@ class DeviceManager(
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val adb = AdbClient(adbPath = ::resolvedAdbPath)
-    private val launcher = DhuLauncher(dhuPath = ::resolvedDhuPath)
+    val launcher = DhuLauncher(
+        dhuPath = ::resolvedDhuPath,
+        generatedConfigDir = File(StateStore.appDataDir(), "generated"),
+    )
     private val mirrorLauncher = MirrorLauncher(mirrorPath = ::resolvedMirrorPath, adbPath = ::resolvedAdbPath)
 
     private class ActiveSession(
@@ -124,9 +127,15 @@ class DeviceManager(
 
     fun startPolling() {
         scope.launch {
+            log(GLOBAL_LOG, "Config: ${store.file.absolutePath} (${store.source.label})")
             log(GLOBAL_LOG, "adb: ${resolvedAdbPath()}")
             log(GLOBAL_LOG, "DHU: ${resolvedDhuPath()}")
-            log(GLOBAL_LOG, "Mirroring: ${resolvedMirrorPath() ?: "scrcpy not found"}")
+            val mirror = resolvedMirrorPath()
+            log(GLOBAL_LOG, "Mirroring: " + when {
+                mirror == null -> "scrcpy not found — Mirror button hidden"
+                mirrorLauncher.isAvailable() -> mirror
+                else -> "$mirror is not a working scrcpy — Mirror button hidden"
+            })
             while (isActive) {
                 refresh()
                 delay(settings.value.pollIntervalMs.coerceAtLeast(500))
@@ -397,6 +406,32 @@ class DeviceManager(
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) = mutate { it.copy(settings = transform(it.settings)) }
+
+    /** The DHU command line a profile would produce (for the editor preview). */
+    fun previewCommand(profile: HeadunitProfile): String {
+        val generated = if (com.headunitmanager.dhu.DhuIni.render(profile.dhu).isBlank()) null
+        else "<app-data>/generated/${profile.id.take(8)}….ini"
+        val exe = File(resolvedDhuPath()).name
+        return (listOf(exe) + launcher.buildArgs(profile, profile.preferredLocalPort, "<serial>", generated))
+            .joinToString(" ") { if (' ' in it) "\"$it\"" else it }
+    }
+
+    /** Saves the current settings, profiles and assignments to [target] for sharing. */
+    fun exportConfig(target: File) {
+        runCatching { store.export(persisted.value, target) }
+            .onSuccess { notify(GLOBAL_LOG, "Exported config to ${target.absolutePath}") }
+            .onFailure { notify(GLOBAL_LOG, "Export failed: ${it.message}") }
+    }
+
+    /** Merges profiles from another config file (same id = replaced). Settings are left untouched. */
+    fun importProfiles(source: File) {
+        runCatching { store.read(source) }
+            .onSuccess { other ->
+                other.profiles.forEach(::upsertProfile)
+                notify(GLOBAL_LOG, "Imported ${other.profiles.size} profile(s) from ${source.name}")
+            }
+            .onFailure { notify(GLOBAL_LOG, "Import failed: ${it.message}") }
+    }
 
     private fun mutate(transform: (PersistedState) -> PersistedState) {
         val next = persisted.updateAndGet(transform)

@@ -21,7 +21,36 @@ class MirrorLauncher(
     private val mirrorPath: () -> String?,
     private val adbPath: () -> String,
 ) {
-    fun isAvailable(): Boolean = mirrorPath()?.let { File(it).canExecute() } == true
+    private data class Probe(val path: String, val modified: Long, val ok: Boolean)
+    @Volatile private var lastProbe: Probe? = null
+
+    /**
+     * True only if the configured/detected binary really is scrcpy: it must run `--version`
+     * successfully and mention "scrcpy". Cached per path + modification time, so polling is cheap.
+     */
+    fun isAvailable(): Boolean {
+        val file = mirrorPath()?.let(::File)?.takeIf { it.canExecute() } ?: return false
+        val path = file.absolutePath
+        val modified = file.lastModified()
+        lastProbe?.let { if (it.path == path && it.modified == modified) return it.ok }
+        val ok = isScrcpy(probeVersion(path))
+        lastProbe = Probe(path, modified, ok)
+        return ok
+    }
+
+    private fun probeVersion(path: String): String? = runCatching {
+        val p = ProcessBuilder(path, "--version").redirectErrorStream(true).start()
+        p.outputStream.close()
+        val out = p.inputStream.bufferedReader().readText()
+        if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); null }
+        else if (p.exitValue() == 0) out else null
+    }.getOrNull()
+
+    companion object {
+        /** `scrcpy --version` prints e.g. "scrcpy 3.1 <https://github.com/Genymobile/scrcpy>". */
+        fun isScrcpy(versionOutput: String?): Boolean =
+            versionOutput != null && versionOutput.lineSequence().any { it.trim().startsWith("scrcpy", ignoreCase = true) }
+    }
 
     fun launch(
         serial: String,

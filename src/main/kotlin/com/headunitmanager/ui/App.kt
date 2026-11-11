@@ -106,6 +106,7 @@ fun App(manager: DeviceManager) {
             profiles = profiles,
             onSave = manager::upsertProfile,
             onDelete = manager::deleteProfile,
+            previewCommand = manager::previewCommand,
             onDismiss = { showProfiles = false },
         )
     }
@@ -115,6 +116,10 @@ fun App(manager: DeviceManager) {
             detectedAdb = manager.resolvedAdbPath(),
             detectedDhu = manager.resolvedDhuPath(),
             detectedMirror = manager.resolvedMirrorPath(),
+            configFile = manager.store.file.absolutePath,
+            configSource = manager.store.source.label,
+            onExport = { pickSaveFile("Export HeadunitManager config", "headunit-manager.json")?.let { manager.exportConfig(java.io.File(it)) } },
+            onImportProfiles = { pickFile("Import profiles from config")?.let { manager.importProfiles(java.io.File(it)) } },
             onSave = { s -> manager.updateSettings { s } },
             onDismiss = { showSettings = false },
         )
