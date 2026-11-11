@@ -1,11 +1,15 @@
 package com.headunitlab.container
 
-import com.headunitlab.adb.CommandRunner
-import com.headunitlab.adb.ProcessRunner
+import com.headunitlab.adb.ProcessResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import com.headunitlab.platform.Os
 import com.headunitlab.platform.currentOs
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 /**
  * Runs DHU inside a Linux container (docker/dhu) for the embedded display mode.
@@ -14,12 +18,43 @@ import java.security.MessageDigest
 class ContainerRuntime(
     private val dockerPathSetting: () -> String,
     private val workDir: File,
-    private val runner: CommandRunner = ProcessRunner,
 ) {
     /** Bundled build context (copied from docker/dhu at build time). */
     private val contextFiles = listOf("Dockerfile", "entrypoint.sh", "container.ini")
 
     fun dockerPath(): String = dockerPathSetting().ifBlank { findDocker() ?: "docker" }
+
+    /**
+     * Apps started from Finder/Dock get a minimal PATH. The docker CLI then can't find its helpers
+     * (e.g. Docker Desktop's `docker-credential-desktop`, which fails `docker build`), so every docker call gets
+     * a PATH with docker's own folder (and the folder its symlink points to) plus the usual install locations.
+     */
+    fun dockerEnvPath(): String {
+        val home = System.getProperty("user.home")
+        val docker = File(dockerPath())
+        val dirs = listOfNotNull(
+            docker.absoluteFile.parentFile?.path,
+            runCatching { docker.toPath().toRealPath().parent?.toString() }.getOrNull(),
+            "/usr/local/bin", "/opt/homebrew/bin", "/Applications/Docker.app/Contents/Resources/bin",
+            "$home/.docker/bin", "$home/.orbstack/bin", "$home/.colima/bin",
+        ) + System.getenv("PATH").orEmpty().split(File.pathSeparator) + listOf("/usr/bin", "/bin", "/usr/sbin", "/sbin")
+        return dirs.filter { it.isNotBlank() }.distinct().joinToString(File.pathSeparator)
+    }
+
+    /** A ProcessBuilder for `docker <args>` with [dockerEnvPath]. */
+    fun processBuilder(args: List<String>): ProcessBuilder =
+        ProcessBuilder(listOf(dockerPath()) + args).apply { environment()["PATH"] = dockerEnvPath() }
+
+    private suspend fun docker(args: List<String>, timeoutMs: Long): ProcessResult = withContext(Dispatchers.IO) {
+        val p = processBuilder(args).start()
+        p.outputStream.close()
+        coroutineScope {
+            val out = async { p.inputStream.bufferedReader().readText() }
+            val err = async { p.errorStream.bufferedReader().readText() }
+            if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) { p.destroyForcibly(); ProcessResult(-1, "", "timed out") }
+            else ProcessResult(p.exitValue(), out.await(), err.await())
+        }
+    }
 
     /** The image tag changes whenever the bundled Dockerfile/entrypoint change, so updates rebuild it. */
     val imageTag: String by lazy {
@@ -34,13 +69,13 @@ class ContainerRuntime(
 
     /** Null when Docker is usable, otherwise a user-facing explanation. */
     suspend fun problem(): String? {
-        val r = runCatching { runner.run(listOf(dockerPath(), "info", "--format", "{{.ServerVersion}}"), 15_000) }
+        val r = runCatching { docker(listOf("info", "--format", "{{.ServerVersion}}"), 15_000) }
             .getOrElse { return "Docker not found. Install Docker Desktop or OrbStack (or set the docker path in Settings)." }
         return if (r.ok) null else "Docker isn't running: ${r.combined.lines().firstOrNull { it.isNotBlank() } ?: "start Docker Desktop / OrbStack"}"
     }
 
     suspend fun imageExists(): Boolean =
-        runner.run(listOf(dockerPath(), "image", "inspect", imageTag), 15_000).ok
+        docker(listOf("image", "inspect", imageTag), 15_000).ok
 
     /** Builds the image (several minutes the first time: downloads Debian packages and DHU from Google). */
     suspend fun buildImage(onLog: (String) -> Unit) {
@@ -48,7 +83,7 @@ class ContainerRuntime(
         contextFiles.forEach { File(dir, it).writeBytes(resource(it)) }
         File(dir, "entrypoint.sh").setExecutable(true)
         onLog("$ docker build --platform linux/amd64 -t $imageTag ${dir.path}")
-        val p = ProcessBuilder(dockerPath(), "build", "--platform", "linux/amd64", "-t", imageTag, dir.path)
+        val p = processBuilder(listOf("build", "--platform", "linux/amd64", "-t", imageTag, dir.path))
             .redirectErrorStream(true).start()
         p.outputStream.close()
         p.inputStream.bufferedReader().useLines { lines -> lines.forEach { onLog("[build] $it") } }
@@ -69,7 +104,7 @@ class ContainerRuntime(
     /** `docker run` attached (with a TTY so DHU logs aren't buffered); the process lives as long as the container. */
     fun run(spec: RunSpec): Process {
         val cmd = mutableListOf(
-            dockerPath(), "run", "--rm", "-t", "--name", spec.name, "--platform", "linux/amd64",
+            "run", "--rm", "-t", "--name", spec.name, "--platform", "linux/amd64",
             "--label", LABEL,
             "--add-host=host.docker.internal:host-gateway",
             "-e", "ADB_PORT=${spec.hostAdbPort}", "-e", "VNC_PASSWORD=${spec.vncPassword}",
@@ -78,32 +113,32 @@ class ContainerRuntime(
         spec.mounts.forEach { (host, inside) -> cmd += listOf("-v", "${host.absolutePath}:$inside:ro") }
         cmd += imageTag
         cmd += spec.dhuArgs
-        return ProcessBuilder(cmd).redirectErrorStream(true).start().also { it.outputStream.close() }
+        return processBuilder(cmd).redirectErrorStream(true).start().also { it.outputStream.close() }
     }
 
     /** Long-lived writer into the container's DHU command pipe. */
     fun commandChannel(name: String): Process =
-        ProcessBuilder(dockerPath(), "exec", "-i", name, "sh", "-c", "cat > /tmp/dhu.in")
+        processBuilder(listOf("exec", "-i", name, "sh", "-c", "cat > /tmp/dhu.in"))
             .redirectErrorStream(true).start()
 
     suspend fun pipeReady(name: String): Boolean =
-        runner.run(listOf(dockerPath(), "exec", name, "test", "-p", "/tmp/dhu.in"), 10_000).ok
+        docker(listOf("exec", name, "test", "-p", "/tmp/dhu.in"), 10_000).ok
 
     suspend fun copyOut(name: String, inside: String, target: File): Boolean =
-        runner.run(listOf(dockerPath(), "cp", "$name:$inside", target.absolutePath), 20_000).ok
+        docker(listOf("cp", "$name:$inside", target.absolutePath), 20_000).ok
 
     suspend fun copyIn(name: String, local: File, inside: String): Boolean =
-        runner.run(listOf(dockerPath(), "cp", local.absolutePath, "$name:$inside"), 20_000).ok
+        docker(listOf("cp", local.absolutePath, "$name:$inside"), 20_000).ok
 
     suspend fun remove(name: String) {
-        runCatching { runner.run(listOf(dockerPath(), "rm", "-f", name), 20_000) }
+        runCatching { docker(listOf("rm", "-f", name), 20_000) }
     }
 
     /** Removes containers left behind by a previous run of the app (e.g. after a crash). */
     suspend fun removeStale() {
-        val r = runCatching { runner.run(listOf(dockerPath(), "ps", "-aq", "--filter", "label=$LABEL"), 10_000) }.getOrNull() ?: return
+        val r = runCatching { docker(listOf("ps", "-aq", "--filter", "label=$LABEL"), 10_000) }.getOrNull() ?: return
         val ids = r.stdout.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        if (ids.isNotEmpty()) runCatching { runner.run(listOf(dockerPath(), "rm", "-f") + ids, 30_000) }
+        if (ids.isNotEmpty()) runCatching { docker(listOf("rm", "-f") + ids, 30_000) }
     }
 
     companion object {

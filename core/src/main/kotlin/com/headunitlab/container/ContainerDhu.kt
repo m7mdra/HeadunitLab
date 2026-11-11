@@ -31,7 +31,7 @@ class ContainerDhu(
         channel?.destroy()
         // `docker rm -f` stops DHU and the container; the attached `docker run` then exits on its own.
         runCatching {
-            ProcessBuilder(runtime.dockerPath(), "rm", "-f", name).redirectErrorStream(true).start()
+            runtime.processBuilder(listOf("rm", "-f", name)).redirectErrorStream(true).start()
                 .also { it.inputStream.readAllBytes() }.waitFor(20, TimeUnit.SECONDS)
         }
         if (!runProcess.waitFor(5, TimeUnit.SECONDS)) runProcess.destroyForcibly()
