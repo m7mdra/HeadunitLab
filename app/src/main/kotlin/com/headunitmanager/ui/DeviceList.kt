@@ -197,19 +197,14 @@ private fun DeviceCard(
                     StatusPill("Route ${(rt.fraction * 100).toInt()}% · ${rt.speedKmh.toInt()} km/h", status.info, pulsing = true)
                 }
                 if (row.logcat) StatusPill("Logcat", status.neutral)
+                ProfileTag(row.profile.name)
             }
         }
 
         Spacer(Modifier.width(12.dp))
-        if (mirrorAvailable && d.state.isUsable) {
-            MirrorButton(row.mirroring, onToggleMirror)
-            Spacer(Modifier.width(8.dp))
-        }
-        ProfilePicker(row.profile, profiles, enabled = !running, onAssignProfile)
-        Spacer(Modifier.width(10.dp))
         Actions(row, onStart, onStop, onFocus, onOpenAndroidAuto)
         Spacer(Modifier.width(2.dp))
-        MoreMenu(row, engine, onRename = { renaming = true })
+        MoreMenu(row, engine, profiles, mirrorAvailable, onAssignProfile, onToggleMirror, onRename = { renaming = true })
     }
 
     if (renaming) {
@@ -218,14 +213,76 @@ private fun DeviceCard(
 }
 
 @Composable
-private fun MoreMenu(row: DeviceRow, engine: DeviceManager, onRename: () -> Unit) {
+private fun ProfileTag(name: String) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(50))
+            .background(colors.surfaceContainerHigh)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Tune, null, Modifier.size(12.dp), tint = colors.onSurfaceVariant)
+        Spacer(Modifier.width(5.dp))
+        Text(name, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
+    }
+}
+
+@Composable
+private fun MoreMenu(
+    row: DeviceRow,
+    engine: DeviceManager,
+    profiles: List<HeadunitProfile>,
+    mirrorAvailable: Boolean,
+    onAssignProfile: (String) -> Unit,
+    onToggleMirror: () -> Unit,
+    onRename: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
+    var profileMenu by remember { mutableStateOf(false) }
     val serial = row.device.serial
     val usable = row.device.state.isUsable
     val running = row.session is SessionStatus.Running
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Default.MoreVert, "More") }
+        // Profile list replaces the main menu in place (Compose has no nested submenus).
+        DropdownMenu(profileMenu, { profileMenu = false }, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Text(
+                if (running) "PROFILE (applies on next start)" else "PROFILE",
+                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            profiles.forEach { p ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(p.name, style = MaterialTheme.typography.bodyMedium)
+                            Text(p.summary(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    },
+                    leadingIcon = {
+                        if (p.id == row.profile.id) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
+                        else Spacer(Modifier.size(24.dp))
+                    },
+                    onClick = { onAssignProfile(p.id); profileMenu = false },
+                )
+            }
+        }
         DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            DropdownMenuItem(
+                text = { Text("Profile: ${row.profile.name}") },
+                leadingIcon = { Icon(Icons.Default.Tune, null) },
+                trailingIcon = { Icon(Icons.Default.ChevronRight, null) },
+                onClick = { open = false; profileMenu = true },
+            )
+            if (mirrorAvailable) {
+                DropdownMenuItem(
+                    text = { Text(if (row.mirroring) "Stop mirroring" else "Mirror screen (scrcpy)") },
+                    leadingIcon = { Icon(if (row.mirroring) Icons.Default.StopScreenShare else Icons.Default.ScreenShare, null) },
+                    enabled = usable,
+                    onClick = { open = false; onToggleMirror() },
+                )
+            }
+            HorizontalDivider()
             DropdownMenuItem(
                 text = { Text("Rename…") }, leadingIcon = { Icon(Icons.Default.Edit, null) },
                 onClick = { open = false; onRename() },
@@ -326,94 +383,6 @@ private fun Actions(
                 ) {
                     Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Start")
                 }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun MirrorButton(mirroring: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-        tooltip = { PlainTooltip { Text(if (mirroring) "Stop screen mirroring" else "Mirror device screen (scrcpy)") } },
-        state = rememberTooltipState(),
-    ) {
-        if (mirroring) {
-            FilledTonalIconButton(
-                onClick = onClick,
-                shape = MaterialTheme.shapes.small,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = colors.tertiaryContainer,
-                    contentColor = colors.onTertiaryContainer,
-                ),
-            ) { Icon(Icons.Default.StopScreenShare, "Stop mirroring", Modifier.size(20.dp)) }
-        } else {
-            OutlinedIconButton(
-                onClick = onClick,
-                shape = MaterialTheme.shapes.small,
-                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outline),
-            ) { Icon(Icons.Default.ScreenShare, "Mirror screen", Modifier.size(20.dp), tint = colors.onSurfaceVariant) }
-        }
-    }
-}
-
-@Composable
-private fun ProfilePicker(
-    current: HeadunitProfile,
-    profiles: List<HeadunitProfile>,
-    enabled: Boolean,
-    onPick: (String) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    val colors = MaterialTheme.colorScheme
-    Box {
-        Row(
-            Modifier
-                .clip(MaterialTheme.shapes.small)
-                .background(colors.surfaceContainerHigh)
-                .clickable(enabled = enabled) { open = true }
-                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Default.Tune, null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Text("PROFILE", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
-                Text(
-                    current.name,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (enabled) colors.onSurface else colors.onSurfaceVariant,
-                    maxLines = 1,
-                )
-            }
-            Icon(Icons.Default.UnfoldMore, null, Modifier.size(18.dp).padding(start = 2.dp), tint = colors.onSurfaceVariant)
-        }
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            shape = MaterialTheme.shapes.medium,
-            containerColor = colors.surfaceContainerHigh,
-        ) {
-            profiles.forEach { p ->
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(p.name, style = MaterialTheme.typography.bodyMedium)
-                            Text(
-                                p.summary(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    },
-                    leadingIcon = {
-                        if (p.id == current.id) Icon(Icons.Default.Check, null, tint = colors.primary)
-                        else Spacer(Modifier.size(24.dp))
-                    },
-                    onClick = { onPick(p.id); open = false },
-                )
             }
         }
     }

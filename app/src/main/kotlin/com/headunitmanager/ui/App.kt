@@ -23,7 +23,7 @@ import com.headunitmanager.model.ThemeMode
 import com.headunitmanager.ui.theme.HeadunitTheme
 
 @Composable
-fun App(manager: DeviceManager) {
+fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
     val rows by manager.rows.collectAsState()
     val profiles by manager.profiles.collectAsState()
     val settings by manager.settings.collectAsState()
@@ -88,7 +88,8 @@ fun App(manager: DeviceManager) {
                 onSelect = { selectedSerial = it },
                 onStart = manager::start,
                 onStop = manager::stop,
-                onFocus = manager::focus,
+                // With companion windows, this reopens the session's controls window and raises DHU.
+                onFocus = { serial -> companion.show(serial); manager.focus(serial) },
                 onOpenAndroidAuto = manager::openAndroidAuto,
                 onAssignProfile = manager::assignProfile,
                 mirrorAvailable = mirrorAvailable,
@@ -96,7 +97,7 @@ fun App(manager: DeviceManager) {
                 engine = manager,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
-            AnimatedVisibility(selectedRow?.session is SessionStatus.Running) {
+            AnimatedVisibility(selectedRow?.session is SessionStatus.Running && !settings.companionWindow) {
                 selectedRow?.let {
                     ControlPanel(it, manager, Modifier.width(340.dp).fillMaxHeight().padding(top = 6.dp, end = 20.dp, bottom = 16.dp))
                 }

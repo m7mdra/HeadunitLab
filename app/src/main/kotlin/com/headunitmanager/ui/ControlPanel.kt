@@ -32,22 +32,19 @@ import com.headunitmanager.ui.theme.MonoSmall
  * GPX route playback, voice samples and raw console commands.
  */
 @Composable
-fun ControlPanel(row: DeviceRow, engine: DeviceManager, modifier: Modifier = Modifier) {
+fun ControlPanel(row: DeviceRow, engine: DeviceManager, modifier: Modifier = Modifier, framed: Boolean = true) {
     val serial = row.device.serial
     fun send(cmd: String) = engine.sendAsync(serial, cmd)
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.large
 
     Column(
-        modifier
-            .clip(shape)
-            .background(colors.surfaceContainer)
-            .border(1.dp, colors.outlineVariant, shape)
+        (if (framed) modifier.clip(shape).background(colors.surfaceContainer).border(1.dp, colors.outlineVariant, shape) else modifier)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        if (framed) Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.SettingsRemote, null, tint = colors.primary, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {

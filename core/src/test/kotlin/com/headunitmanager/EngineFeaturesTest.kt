@@ -165,3 +165,32 @@ class ControlServerTest {
         }
     }
 }
+
+class PlacementTest {
+    // 4K: two pairs per row, two rows. (On 1440p, a 480p pair and a 720p pair can't both fit → cascade.)
+    private val screen = WindowTiler.Size(3840, 2160)
+
+    @Test
+    fun mixedSizesDontOverlap() {
+        val a = WindowTiler.Size(380 + 816, 640)   // controls + 800x480 DHU
+        val b = WindowTiler.Size(380 + 1296, 760)  // controls + 1280x720 DHU
+        val occupied = mutableListOf<WindowTiler.Rect>()
+        repeat(4) { i ->
+            val size = if (i % 2 == 0) a else b
+            val (x, y) = WindowTiler.place(size, occupied, screen)
+            val r = WindowTiler.Rect(x, y, size.w, size.h)
+            assertTrue(occupied.none { it.overlaps(r) }, "window $i overlaps: $r vs $occupied")
+            assertTrue(x + size.w <= screen.w && y + size.h <= screen.h, "window $i off screen: $r")
+            occupied += r
+        }
+        assertEquals(24 to 24, WindowTiler.place(a, emptyList(), screen))
+    }
+
+    @Test
+    fun fullScreenCascades() {
+        val big = WindowTiler.Size(2400, 1300)
+        val first = WindowTiler.place(big, emptyList(), screen)
+        val second = WindowTiler.place(big, listOf(WindowTiler.Rect(first.first, first.second, big.w, big.h)), screen)
+        assertEquals(64 to 64, second)
+    }
+}

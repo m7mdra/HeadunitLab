@@ -43,6 +43,8 @@ fun SettingsDialog(
     var openCmd by remember { mutableStateOf(settings.customOpenAndroidAutoCommand) }
     var theme by remember { mutableStateOf(settings.themeMode) }
     var tile by remember { mutableStateOf(settings.tileWindows) }
+    var companionWin by remember { mutableStateOf(settings.companionWindow) }
+    var together by remember { mutableStateOf(settings.keepTogether) }
     var logcatPkgs by remember { mutableStateOf(settings.logcatPackages.joinToString(", ")) }
     var mirrorPath by remember { mutableStateOf(settings.mirrorPath) }
     var mirrorArgs by remember { mutableStateOf(settings.mirrorArgsTemplate) }
@@ -61,6 +63,8 @@ fun SettingsDialog(
                         focusOnStart = focus, autoStopOnDisconnect = autoStop, themeMode = theme,
                         customOpenAndroidAutoCommand = openCmd.trim(),
                         tileWindows = tile,
+                        companionWindow = companionWin,
+                        keepTogether = together,
                         logcatPackages = logcatPkgs.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() },
                         mirrorPath = mirrorPath.trim(),
                         mirrorArgsTemplate = mirrorArgs.trim().ifBlank { AppSettings.DEFAULT_MIRROR_ARGS },
@@ -131,6 +135,8 @@ fun SettingsDialog(
                 LabeledSwitch("Bring DHU window to front on start", focus) { focus = it }
                 LabeledSwitch("Stop DHU when its device disconnects", autoStop) { autoStop = it }
                 LabeledSwitch("Tile DHU windows (unless a profile sets a position)", tile) { tile = it }
+                LabeledSwitch("Open a controls window next to each DHU", companionWin) { companionWin = it }
+                LabeledSwitch("Move DHU with its controls window (macOS: needs Accessibility)", together) { together = it }
                 OutlinedTextField(
                     logcatPkgs, { logcatPkgs = it },
                     label = { Text("Logcat: your app packages") },

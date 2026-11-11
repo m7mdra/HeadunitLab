@@ -17,10 +17,12 @@ import com.headunitmanager.model.HeadunitProfile
 import com.headunitmanager.model.PersistedState
 import com.headunitmanager.model.RouteProgress
 import com.headunitmanager.model.ServerStatus
+import com.headunitmanager.model.SessionLayout
 import com.headunitmanager.model.SessionStatus
 import com.headunitmanager.model.Transport
 import com.headunitmanager.platform.SdkLocator
 import com.headunitmanager.platform.WindowFocuser
+import com.headunitmanager.platform.WindowMover
 import com.headunitmanager.route.Gpx
 import com.headunitmanager.route.RouteCommands
 import com.headunitmanager.route.RoutePlan
@@ -87,6 +89,10 @@ class DeviceManager(
     private val mirroring = MutableStateFlow<Set<String>>(emptySet())
     private val routeProgress = MutableStateFlow<Map<String, RouteProgress>>(emptyMap())
     private val logcatOn = MutableStateFlow<Set<String>>(emptySet())
+
+    private val _layouts = MutableStateFlow<Map<String, SessionLayout>>(emptyMap())
+    /** Where each running session's controls window and DHU window were placed. */
+    val layouts: StateFlow<Map<String, SessionLayout>> = _layouts.asStateFlow()
 
     private val _mirrorAvailable = MutableStateFlow(false)
     /** True when a working scrcpy is installed. */
@@ -396,7 +402,8 @@ class DeviceManager(
             }
 
             val slot = sessionsLock.withLock { (0..active.size).first { s -> active.values.none { it.slot == s } } }
-            val profile = tiled(baseProfile, slot)
+            val layout = layoutFor(baseProfile, slot)
+            val profile = baseProfile.copy(dhu = baseProfile.dhu.copy(windowLeft = layout.dhuX, windowTop = layout.dhuY))
 
             session = if (usb) {
                 ActiveSession(device, null, ForwardMode.ADB_FORWARD, ownsForward = false, profile = baseProfile, slot = slot)
@@ -420,6 +427,7 @@ class DeviceManager(
             )
             created.dhu = dhu
             sessionsLock.withLock { active[serial] = created }
+            _layouts.update { it + (serial to layout) }
             val running = SessionStatus.Running(created.localPort, dhu.pid)
             setSession(serial, running)
 
@@ -438,12 +446,45 @@ class DeviceManager(
         }
     }
 
-    /** Applies a tiled window position unless the profile sets one itself. */
-    private fun tiled(profile: HeadunitProfile, slot: Int): HeadunitProfile {
+    /**
+     * Places the session. With the companion window, the controls panel sits immediately left of the DHU
+     * window and the pair is tiled as one unit. A position set in the profile is respected (the panel then
+     * goes to its left, or right if there's no room).
+     */
+    private fun layoutFor(profile: HeadunitProfile, slot: Int): SessionLayout {
+        val s = settings.value
         val d = profile.dhu
-        if (!settings.value.tileWindows || d.windowLeft != null || d.windowTop != null) return profile
-        val (x, y) = WindowTiler.position(slot, WindowTiler.windowSize(d.resolution), WindowTiler.screenSize())
-        return profile.copy(dhu = d.copy(windowLeft = x, windowTop = y))
+        val dhu = WindowTiler.windowSize(d.resolution)
+        val panelW = if (s.companionWindow) COMPANION_WIDTH else 0
+        val h = maxOf(dhu.h, if (s.companionWindow) COMPANION_MIN_HEIGHT else 0)
+        val fixedX = d.windowLeft; val fixedY = d.windowTop
+        return when {
+            fixedX != null || fixedY != null -> {
+                val dx = fixedX ?: 24; val dy = fixedY ?: 24
+                val px = if (dx - panelW >= 0) dx - panelW else dx + dhu.w
+                SessionLayout(px, dy, panelW, h, dx, dy, dhu.w, dhu.h)
+            }
+            s.tileWindows -> {
+                val occupied = _layouts.value.values.mapNotNull { l ->
+                    l.panelX?.let { x -> WindowTiler.Rect(x, l.panelY ?: 0, l.panelW + l.dhuW, maxOf(l.panelH, l.dhuH)) }
+                }
+                val (x, y) = WindowTiler.place(WindowTiler.Size(panelW + dhu.w, h), occupied, WindowTiler.screenSize())
+                SessionLayout(x, y, panelW, h, x + panelW, y, dhu.w, dhu.h)
+            }
+            else -> SessionLayout(null, null, panelW, h, null, null, dhu.w, dhu.h)
+        }
+    }
+
+    private val moveJobs = ConcurrentHashMap<String, Job>()
+
+    /** Moves a session's DHU window (debounced; the latest request wins). Used by "keep together". */
+    fun moveDhuWindow(serial: String, x: Int, y: Int) {
+        moveJobs.remove(serial)?.cancel()
+        moveJobs[serial] = scope.launch {
+            delay(120)
+            val pid = sessionsLock.withLock { active[serial]?.dhu?.pid } ?: return@launch
+            if (!WindowMover.move(pid, x, y)) log(serial, "Couldn't move the DHU window (macOS: allow Accessibility for HeadunitManager)")
+        }
     }
 
     private suspend fun setUpForward(device: AdbDevice, profile: HeadunitProfile, slot: Int): ActiveSession {
@@ -468,6 +509,7 @@ class DeviceManager(
             if (active[serial] === session) { active.remove(serial); true } else false
         }
         if (!isCurrent) return
+        _layouts.update { it - serial }
         stopRoute(serial)
         cleanupForward(session)
         log(serial, "DHU exited with code $code")
@@ -488,6 +530,7 @@ class DeviceManager(
         if (byUser) userStopped += serial
         val session = sessionsLock.withLock { active.remove(serial) } ?: return false
         session.stoppedByUser = true
+        _layouts.update { it - serial }
         stopRoute(serial)
         session.dhu?.stop()
         cleanupForward(session)
@@ -864,6 +907,8 @@ class DeviceManager(
             "Android Auto opened. On the device: ⋮ menu → \"Start head unit server\" " +
                 "(if the menu item is missing, enable developer mode: tap Version 10×)."
         const val MAX_LOG_LINES = 2000
+        const val COMPANION_WIDTH = 380
+        const val COMPANION_MIN_HEIGHT = 640
     }
 }
 

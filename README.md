@@ -36,7 +36,15 @@ Everything in the app is also available from the **`hum`** command line, built f
   and its path and arguments can be changed in Settings. The button only appears when the binary runs `--version` and reports scrcpy.
 - **Stop / cleanup**: kills DHU and removes the forwards the app created. This also happens when a device
   disconnects and when the app quits.
-- **Head unit controls** (side panel for the selected running session, or `hum`): Day/Night, Drive/Park
+- **Session windows**: Start opens a controls window per device, docked to the left of its DHU window, so each
+  head unit appears with its controls attached. The DHU window stays fully native (touch, rotary, smooth video).
+  Moving or resizing the controls window moves DHU with it (*Keep together*: macOS via System Events, which needs
+  the Accessibility permission; Linux via `xdotool`; Windows via `SetWindowPos`). Pairs are placed in free screen
+  space and cascade when the screen is full. Closing the controls window only hides it; the card's ↗ button
+  brings it back. Can be turned off in Settings (controls then show as a side panel in the main window).
+- **Device card ⋮ menu**: profile, screen mirroring (scrcpy), rename, auto-start, install APK, logcat, Open
+  Android Auto, screenshot. The card itself keeps only status and Start/Stop.
+- **Head unit controls** (in the session window, or `hum`): Day/Night, Drive/Park
   (restrictions, gear, parking brake), head unit keys, speed / gear / fuel / parking brake, voice samples
   (`mic play`), screenshots and a raw DHU console. Commands go to DHU's stdin. If a command needs a sensor that
   the profile doesn't enable, you get a warning instead of silently ignored data.

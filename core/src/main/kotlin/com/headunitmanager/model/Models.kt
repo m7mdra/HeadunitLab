@@ -114,6 +114,10 @@ data class AppSettings(
     val autoStopOnDisconnect: Boolean = true,
     /** Give each running DHU its own window position (unless its profile sets one). */
     val tileWindows: Boolean = true,
+    /** Open a controls window per session, docked to the left of its DHU window. */
+    val companionWindow: Boolean = true,
+    /** Move the DHU window along when its controls window is moved (macOS needs Accessibility permission). */
+    val keepTogether: Boolean = true,
     /** Extra app packages whose logcat output is shown (Android Auto is always included). */
     val logcatPackages: List<String> = emptyList(),
     /** Screen mirroring tool (scrcpy or compatible). Blank = auto-detect scrcpy. */
@@ -185,6 +189,12 @@ data class DeviceRow(
 ) {
     val title: String get() = alias ?: device.displayName
 }
+
+/** Screen placement of a session: our controls window docked to the left of the DHU window. */
+data class SessionLayout(
+    val panelX: Int?, val panelY: Int?, val panelW: Int, val panelH: Int,
+    val dhuX: Int?, val dhuY: Int?, val dhuW: Int, val dhuH: Int,
+)
 
 /** Progress of a GPX route being played to a device. */
 data class RouteProgress(

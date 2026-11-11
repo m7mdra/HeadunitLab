@@ -13,6 +13,8 @@ import com.headunitmanager.control.EngineHost
 import com.headunitmanager.engine.DeviceManager
 import com.headunitmanager.store.StateStore
 import com.headunitmanager.ui.App
+import com.headunitmanager.ui.CompanionState
+import com.headunitmanager.ui.SessionWindows
 import com.headunitmanager.ui.theme.HeadunitTheme
 import kotlin.system.exitProcess
 
@@ -41,7 +43,10 @@ fun main(args: Array<String>) {
     // Also clean up on Cmd+Q / SIGTERM, not only on window close.
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { host.stop() } })
 
+    val companion = CompanionState()
+
     application {
+        SessionWindows(host.engine, companion)
         Window(
             title = "HeadunitManager",
             state = rememberWindowState(size = DpSize(1240.dp, 820.dp)),
@@ -53,7 +58,7 @@ fun main(args: Array<String>) {
             window.minimumSize = java.awt.Dimension(980, 600)
             val settings by host.engine.settings.collectAsState()
             HeadunitTheme(settings.themeMode) {
-                App(host.engine)
+                App(host.engine, companion)
             }
         }
     }
