@@ -20,6 +20,12 @@ container (linux/amd64, Debian 12 slim):
 3. Finder → Go → Connect to Server → `vnc://localhost:5901`, password `headunit` (set `VNC_PASSWORD` to change it;
    the port is only published on 127.0.0.1).
 4. Tap, swipe and type in the VNC window; check smoothness. Logs: `docker logs -f hl-dhu-<serial>-5277`.
+5. DHU console commands go through a pipe in the container:
+   ```bash
+   docker exec hl-dhu-<serial>-5277 sh -c 'echo night > /tmp/dhu.in'
+   ```
+
+DHU quits when its stdin ends, so the entrypoint feeds it from a FIFO that stays open.
 
 DHU for Linux is x86_64 only, so on Apple Silicon it runs under Rosetta (enable "Use Rosetta for x86/amd64
 emulation" in Docker Desktop → Settings → General; OrbStack does it automatically). There is no GPU in the

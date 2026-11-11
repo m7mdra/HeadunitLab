@@ -18,9 +18,14 @@ export DISPLAY=:1
 sleep 1
 
 cd /opt/dhu
+# DHU reads console commands from stdin and quits when stdin ends, so give it a pipe that never closes.
+# It doubles as a command channel:  docker exec <container> sh -c 'echo night > /tmp/dhu.in'
+mkfifo /tmp/dhu.in
+exec 3<> /tmp/dhu.in
+
 # DHU exits when no phone is reachable; keep retrying so the VNC display stays up.
 while true; do
-  ./desktop-head-unit --adb=5277 -c /opt/dhu/container.ini "$@"
+  ./desktop-head-unit --adb=5277 -c /opt/dhu/container.ini "$@" <&3
   echo "[container] DHU exited ($?), retrying in 3 s — is the head unit server running and port ${ADB_PORT} forwarded on the host?"
   sleep 3
 done
