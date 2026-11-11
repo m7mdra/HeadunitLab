@@ -227,3 +227,26 @@ class MainWindowPlanTest {
         assertEquals(24 to 49, p.x to p.y)
     }
 }
+
+class WirelessDeviceTest {
+    @Test
+    fun detectsWirelessSerials() {
+        val dev = { s: String -> com.headunitmanager.model.AdbDevice(s, com.headunitmanager.model.AdbState.DEVICE) }
+        assertTrue(dev("192.168.100.160:39923").isWireless)
+        assertTrue(dev("adb-R9AMC1BF8VJ-Xyz12a._adb-tls-connect._tcp").isWireless)
+        assertFalse(dev("R9AMC1BF8VJ").isWireless)
+        assertFalse(dev("emulator-5554").isWireless)
+    }
+}
+
+class OversizedPairTest {
+    @Test
+    fun docksMainWindowEvenWhenThePairCannotFit() {
+        val area = WindowTiler.Rect(0, 25, 1512, 957)          // 14" MacBook Pro, default scaling
+        val pair = WindowTiler.Size(380 + 1296, 760)            // controls + 1280x720 DHU: wider than the screen
+        val main = WindowTiler.Rect(300, 150, 820, 560)
+        val p = WindowTiler.plan(pair, emptyList(), main, area, allowCompact = true)
+        assertEquals(24 to 49, p.x to p.y)
+        assertEquals(1512 - 440 - 24, p.newMainWindow!!.x)
+    }
+}

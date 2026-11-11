@@ -172,18 +172,6 @@ private fun DeviceCard(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-                if (d.isEmulator) {
-                    Spacer(Modifier.width(8.dp))
-                    Tag("Emulator", Tone(colors.onTertiaryContainer, colors.tertiaryContainer))
-                }
-                if (row.autoStart) {
-                    Spacer(Modifier.width(6.dp))
-                    Tag("Auto", Tone(colors.onSecondaryContainer, colors.secondaryContainer))
-                }
-                if (row.profile.transport == Transport.USB && !d.isEmulator) {
-                    Spacer(Modifier.width(6.dp))
-                    Tag("USB", Tone(colors.onSurfaceVariant, colors.surfaceContainerHighest))
-                }
             }
             Text(
                 if (row.alias != null) "${d.serial} · ${d.displayName}" else d.serial,
@@ -193,6 +181,10 @@ private fun DeviceCard(
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 StatusPill(d.state.label, adbTone(d.state, status))
+                if (d.isEmulator) StatusPill("Emulator", Tone(colors.onTertiaryContainer, colors.tertiaryContainer))
+                if (d.isWireless) StatusPill("Wi-Fi", Tone(colors.onTertiaryContainer, colors.tertiaryContainer))
+                if (row.profile.transport == Transport.USB && !d.isEmulator && !d.isWireless) StatusPill("USB", status.neutral)
+                if (row.autoStart) StatusPill("Auto-start", Tone(colors.onSecondaryContainer, colors.secondaryContainer))
                 if (d.state.isUsable) {
                     StatusPill("HU server ${serverLabel(row.serverStatus)}", serverTone(row.serverStatus, status))
                 }

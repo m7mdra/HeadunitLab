@@ -92,8 +92,36 @@ class DeviceManager(
 
     @Volatile private var mainWindowBounds: WindowTiler.Rect? = null
 
+    @Volatile private var mainWindowReported = false
+
     /** The GUI reports its main window bounds (null when minimized/hidden) so sessions are placed around it. */
-    fun setMainWindowBounds(bounds: WindowTiler.Rect?) { mainWindowBounds = bounds }
+    fun setMainWindowBounds(bounds: WindowTiler.Rect?) {
+        mainWindowBounds = bounds
+        if (bounds != null && !mainWindowReported) {
+            mainWindowReported = true
+            makeRoomIfCovering(bounds)
+        }
+    }
+
+    /**
+     * Sessions can start before the window first reports where it is (auto-start on launch). If the window
+     * then turns out to cover one of them, dock it to the right edge — only on that first report, so it never
+     * fights the user moving the window later.
+     */
+    private fun makeRoomIfCovering(main: WindowTiler.Rect) {
+        if (!settings.value.compactMainWindow) return
+        val sessions = _layouts.value.values.mapNotNull { l ->
+            l.panelX?.let { x -> WindowTiler.Rect(x, l.panelY ?: 0, l.panelW + l.dhuW, maxOf(l.panelH, l.dhuH)) }
+        }
+        if (sessions.none { it.overlaps(main) }) return
+        val area = WindowTiler.screenArea()
+        // Docked to the right edge it covers less, even when a session is wider than the free space.
+        val dock = WindowTiler.Rect(area.right - 440 - 24, area.y + 24, 440, area.h - 48)
+        if (dock != main) {
+            mainWindowBounds = dock
+            _mainWindowRequests.tryEmit(dock)
+        }
+    }
 
     private val _mainWindowRequests = MutableSharedFlow<WindowTiler.Rect>(extraBufferCapacity = 4)
     /** Asks the GUI to move/resize its main window to make room for head units. */

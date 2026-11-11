@@ -35,6 +35,10 @@ data class AdbDevice(
     /** Emulators are listed as `emulator-<consolePort>`. */
     val isEmulator: Boolean get() = serial.startsWith("emulator-")
 
+    /** Connected over Wi-Fi: serial is `ip:port` or an mDNS name (`adb-…._adb-tls-connect._tcp`). */
+    val isWireless: Boolean
+        get() = !isEmulator && (Regex("^[\\w.\\[\\]:-]+:\\d+$").matches(serial) || "_adb-tls-connect" in serial)
+
     /** Console port of an emulator (used for `adb emu redir`). */
     val emulatorConsolePort: Int?
         get() = if (isEmulator) serial.removePrefix("emulator-").toIntOrNull() else null

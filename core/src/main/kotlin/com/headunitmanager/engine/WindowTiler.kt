@@ -90,8 +90,11 @@ object WindowTiler {
                 tryPlace(size, sessions + compact, area, margin)?.let { return Plan(it.first, it.second, compact) }
             }
         }
+        // Nothing fits (e.g. a 720p DHU + controls is wider than a laptop screen): still dock the main window
+        // so it covers as little as possible, and cascade the pair from the top-left.
         val (x, y) = place(size, sessions, area, margin)
-        return Plan(x, y, null)
+        val dock = if (mainWindow != null && allowCompact) Rect(area.right - compactWidth - margin, area.y + margin, compactWidth, area.h - 2 * margin) else null
+        return Plan(x, y, dock?.takeIf { it != mainWindow && mainWindow!!.overlaps(Rect(x, y, size.w, size.h)) })
     }
 
     fun position(slot: Int, window: Size, screen: Size, margin: Int = 24): Pair<Int, Int> {
