@@ -52,21 +52,22 @@ Run: `docker/dhu/run.sh <serial> <host-port> <vnc-port>`, view with TigerVNC at 
 - ✅ Container → host path works: `socat` reaches `host.docker.internal:<port>`; the Mac's adb forward accepts.
 - ✅ Fixed: DHU quits when stdin hits EOF (exit 0 right after start) → now fed from an open FIFO.
 - ✅ Fixed: macOS Screen Sharing needs a VNC password → VncAuth (`headunit`, `VNC_PASSWORD` to change).
-- ⚠️ **The phone's head unit server accepts one connection per start.** Any probe (the Python version check,
-  a previous DHU, a leftover container) uses it up; afterwards new connections get "connected." but no reply.
-  Both phones showed this. **Restart the server (Android Auto ⋮ → Stop / Start head unit server) right
-  before each connection.**
-- ❓ Not yet seen: a phone actually projecting into the container (blocked by the point above), so
-  touch/swipe behaviour and smoothness under Rosetta + software rendering are **still unknown**.
+- ⚠️ **Stale connections block the phone's head unit server.** When the phone still holds a half-closed one
+  (`CLOSE_WAIT` on port 5277 in `adb shell cat /proc/net/tcp6`), new connections get "connected." but no
+  reply. Restart the server (Android Auto ⋮ → Stop / Start head unit server). After a clean disconnect
+  (container removed or restarted) it accepts a new connection without a restart.
+- ✅ **A phone projects into the container** (`ac6a4cf9`): version 1.7, TLS, Android Auto renders over VNC.
+  Taps and drags in TigerVNC work. ~97% CPU (about one core), ~150 MiB. The first connection after a
+  server restart may drop right after TLS; the entrypoint's retry connects 3 s later.
+- ✅ Fixed: `docker start`/`restart` left a stale `/tmp/.X1-lock`, so Xvnc refused to start and DHU failed
+  with `SDL_CreateWindowRenderer failed`.
+- ❓ Still to judge: fps/latency against the native DHU window.
 
-### Next test (do exactly in this order)
-1. `docker stop hl-dhu-ac6a4cf9-5278` (and any other `hl-dhu-*`); quit Headunit Lab / `hlab engine stop`
-   so nothing else holds a phone's server.
-2. Phone `ac6a4cf9`: Android Auto ⋮ → Stop head unit server → Start head unit server. Keep it unlocked.
-3. `docker start hl-dhu-ac6a4cf9-5278 && docker logs -f hl-dhu-ac6a4cf9-5278 2>&1 | grep -E "connected|Phone reported|SSL|failed"`
-4. Expect `Phone reported protocol version 1.7` and `SSL negotiation finished`; then TigerVNC → `localhost:5902`.
-5. Evaluate: does Android Auto appear, do taps/swipes/drags work, fps/latency vs. the native DHU window,
-   CPU (`docker stats`).
+### Running it
+1. Nothing else may hold the phone's server: quit Headunit Lab / `hlab engine stop`, remove other `hl-dhu-*`.
+2. `docker/dhu/run.sh ac6a4cf9 5278 5902`, then
+   `docker logs -f hl-dhu-ac6a4cf9-5278 2>&1 | grep -E "connected|Phone reported|SSL|failed"`.
+3. Expect `Phone reported protocol version 1.7` and `SSL negotiation finished`; then TigerVNC → `localhost:5902`.
 
 Optional relay check (uses up the server's connection — restart it afterwards):
 ```bash

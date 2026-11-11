@@ -12,6 +12,8 @@ socat TCP-LISTEN:5277,fork,reuseaddr,bind=127.0.0.1 "TCP:${ADB_HOST}:${ADB_PORT}
 # Virtual display + VNC server on :5900. Classic VNC password auth (what macOS Screen Sharing speaks);
 # run.sh publishes the port on 127.0.0.1 only.
 printf '%s\n' "${VNC_PASSWORD:-headunit}" | vncpasswd -f > /tmp/vncpasswd
+# `docker start` keeps /tmp; a stale lock from the previous Xvnc would stop this one from starting.
+rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 Xvnc :1 -geometry "$GEOMETRY" -depth 24 -SecurityTypes VncAuth -PasswordFile /tmp/vncpasswd \
   -localhost no -rfbport 5900 -AlwaysShared -desktop "Headunit Lab DHU" &
 export DISPLAY=:1
@@ -20,7 +22,7 @@ sleep 1
 cd /opt/dhu
 # DHU reads console commands from stdin and quits when stdin ends, so give it a pipe that never closes.
 # It doubles as a command channel:  docker exec <container> sh -c 'echo night > /tmp/dhu.in'
-mkfifo /tmp/dhu.in
+[ -p /tmp/dhu.in ] || mkfifo /tmp/dhu.in
 exec 3<> /tmp/dhu.in
 
 # DHU exits when no phone is reachable; keep retrying so the VNC display stays up.

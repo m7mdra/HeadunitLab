@@ -17,8 +17,8 @@ container (linux/amd64, Debian 12 slim):
    ```bash
    docker/dhu/run.sh <serial> 5277 5901
    ```
-3. Finder → Go → Connect to Server → `vnc://localhost:5901`, password `headunit` (set `VNC_PASSWORD` to change it;
-   the port is only published on 127.0.0.1).
+3. TigerVNC Viewer → `localhost:5901`, password `headunit` (set `VNC_PASSWORD` to change it; the port is only
+   published on 127.0.0.1). macOS Screen Sharing refuses `localhost`.
 4. Tap, swipe and type in the VNC window; check smoothness. Logs: `docker logs -f hl-dhu-<serial>-5277`.
 5. DHU console commands go through a pipe in the container:
    ```bash
@@ -34,8 +34,8 @@ container: DHU renders with Mesa (software). No audio/microphone.
 DHU is downloaded from Google when the image is built (`DHU_ZIP` build arg; 2.1 is the preview channel,
 `desktop-head-unit-linux-x64_r02.0.zip` is stable). It isn't redistributed.
 
-## Verified so far (Linux x86_64 sandbox, no phone)
-- DHU 2.1 starts in the container; its connection reaches the host through the relay (Android Auto version
-  request, protocol 1.7), and it retries until a phone answers.
-- Xvnc serves the display (RFB 3.8); a VNC client can capture it.
-- Not yet verified: rendering once a phone connects, and speed under Rosetta.
+## Verified so far (Apple Silicon Mac, Rosetta, Xiaomi M2102J20SG over USB)
+- A phone projects into the container: version 1.7, TLS, Android Auto renders in the VNC view.
+- Taps and drags in TigerVNC reach the phone.
+- ~1 CPU core (~97%) while projecting, ~150 MiB RAM.
+- `docker restart` brings Xvnc and DHU back and DHU reconnects.
