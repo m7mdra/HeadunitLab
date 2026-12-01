@@ -1,7 +1,11 @@
 #!/bin/sh
 # Headunit Lab installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/m7mdra/headunitmanager/main/scripts/install.sh | sh -s -- --gui
+#   Public repo:   curl -fsSL https://raw.githubusercontent.com/m7mdra/HeadunitManager/main/scripts/install.sh | sh -s -- --gui
+#   Private repo:  gh api repos/m7mdra/HeadunitManager/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | sh -s -- --gui
+#
+# Access, first that works: the GitHub CLI if logged in (`gh auth login`), a token in GITHUB_TOKEN / GH_TOKEN,
+# else anonymous (public repos only).
 #
 # Choose what to install:
 #   --core   engine + `hlab` CLI only (no window; runs headless). Needs Java 17+.
@@ -13,7 +17,7 @@
 #   --prefix DIR      where the core goes (default ~/.local/share/headunit-lab); `hlab` is linked into ~/.local/bin
 set -eu
 
-REPO="m7mdra/headunitmanager"
+REPO="m7mdra/HeadunitManager"
 MODE="all"
 VERSION=""
 FROM=""
@@ -32,7 +36,7 @@ while [ $# -gt 0 ]; do
     --version) VERSION="${2#v}"; shift ;;
     --from) FROM="$2"; shift ;;
     --prefix) PREFIX="$2"; shift ;;
-    -h|--help) sed -n '2,17p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,21p' "$0" 2>/dev/null || true; exit 0 ;;
     *) die "unknown option: $1 (try --help)" ;;
   esac
   shift
@@ -47,35 +51,70 @@ trap 'rm -rf "$WORK"' EXIT
 
 # ---------------------------------------------------------------- release files
 
-ASSETS=""   # newline-separated download URLs (or local paths with --from)
+ASSETS=""        # newline-separated file names (or local paths with --from)
+ASSET_TABLE=""   # "name<TAB>api-url" per release file
+AUTH="none"
+TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
+if [ -z "$FROM" ]; then
+  if command -v gh >/dev/null 2>&1 && gh auth status -h github.com >/dev/null 2>&1; then AUTH="gh"
+  elif [ -n "$TOKEN" ]; then AUTH="token"; fi
+fi
+
+# api_get <path>: GitHub REST API GET with the best available credentials
+api_get() {
+  case "$AUTH" in
+    gh)    gh api "$1" ;;
+    token) curl -fsSL -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" "https://api.github.com/$1" ;;
+    *)     curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/$1" ;;
+  esac
+}
+
 if [ -n "$FROM" ]; then
   [ -d "$FROM" ] || die "--from: $FROM is not a folder"
   ASSETS="$(find "$FROM" -maxdepth 1 -type f)"
   [ -n "$VERSION" ] || VERSION="$(printf '%s\n' "$ASSETS" | sed -n 's/.*headunit-lab-core-\(.*\)\.zip$/\1/p' | head -n1)"
 else
-  command -v curl >/dev/null || die "curl is required"
-  if [ -n "$VERSION" ]; then API="https://api.github.com/repos/$REPO/releases/tags/v$VERSION"
-  else API="https://api.github.com/repos/$REPO/releases/latest"; fi
-  say "Looking up ${VERSION:+v$VERSION}${VERSION:-the latest release}…"
-  JSON="$(curl -fsSL "$API")" || die "couldn't read $API"
-  ASSETS="$(printf '%s' "$JSON" | grep -o '"browser_download_url": *"[^"]*"' | sed 's/.*"\(https[^"]*\)"$/\1/')"
-  [ -n "$ASSETS" ] || die "the release has no files yet (is the build still running?)"
-  if [ -z "$VERSION" ]; then
-    VERSION="$(printf '%s' "$JSON" | grep -o '"tag_name": *"[^"]*"' | head -n1 | sed 's/.*"v\{0,1\}\([^"]*\)"$/\1/')"
-  fi
+  [ "$AUTH" = gh ] || command -v curl >/dev/null || die "curl is required"
+  if [ -n "$VERSION" ]; then path="repos/$REPO/releases/tags/v$VERSION"; else path="repos/$REPO/releases/latest"; fi
+  say "Looking up ${VERSION:+v$VERSION}${VERSION:-the latest release} (access: $AUTH)…"
+  JSON="$(api_get "$path")" || {
+    [ "$AUTH" = none ] && die "couldn't read the release. If the repository is private: run 'gh auth login' (or set GITHUB_TOKEN) and try again."
+    die "couldn't read $path"
+  }
+  # Each release asset lists its API url right before its name; release-level/uploader urls aren't asset urls.
+  ASSET_TABLE="$(printf '%s' "$JSON" | tr ',{}' '\n\n\n' | awk '
+    /"url": *"https:\/\/api\.github\.com\/repos\/[^"]*\/releases\/assets\/[0-9]+"/ {
+      match($0, /https:[^"]*/); u = substr($0, RSTART, RLENGTH); next }
+    /"name": *"/ && u != "" { n = $0; sub(/^[^:]*: *"/, "", n); sub(/".*$/, "", n); print n "\t" u; u = "" }')"
+  ASSETS="$(printf '%s\n' "$ASSET_TABLE" | cut -f1)"
+  [ -n "$ASSET_TABLE" ] || die "the release has no files yet (is the build still running?)"
+  TAG="$(printf '%s' "$JSON" | grep -o '"tag_name": *"[^"]*"' | head -n1 | sed 's/.*"\([^"]*\)"$/\1/')"
+  [ -n "$VERSION" ] || VERSION="${TAG#v}"
 fi
 
-# pick <suffix-regex>: the first release file whose name matches
+# pick <regex>: the first release file (name, or path with --from) that matches
 pick() { printf '%s\n' "$ASSETS" | grep -E "$1" | head -n1; }
 
-# fetch <url-or-path>: copies into $WORK, prints the local path, checks SHA256SUMS when available
+# download <name> → $WORK/<name>
+download() {
+  url="$(printf '%s\n' "$ASSET_TABLE" | awk -F '\t' -v n="$1" '$1 == n { print $2; exit }')"
+  case "$AUTH" in
+    gh)    gh release download "$TAG" -R "$REPO" -p "$1" -D "$WORK" --clobber ;;
+    token) curl -fL --progress-bar -H "Authorization: Bearer $TOKEN" -H "Accept: application/octet-stream" -o "$WORK/$1" "$url" ;;
+    *)     curl -fL --progress-bar -H "Accept: application/octet-stream" -o "$WORK/$1" "$url" ;;
+  esac
+}
+
+# fetch <name-or-path>: gets it into $WORK, checks it against SHA256SUMS when the release has one, prints the path
 fetch() {
   name="$(basename "$1")"
   if [ -n "$FROM" ]; then cp "$1" "$WORK/$name"
-  else say "Downloading $name"; curl -fL --progress-bar -o "$WORK/$name" "$1"; fi
+  else say "Downloading $name"; download "$name" >&2; fi
   sums="$(pick 'SHA256SUMS$' || true)"
   if [ -n "$sums" ]; then
-    [ -f "$WORK/SHA256SUMS" ] || { if [ -n "$FROM" ]; then cp "$sums" "$WORK/SHA256SUMS"; else curl -fsSL -o "$WORK/SHA256SUMS" "$sums"; fi; }
+    if [ ! -f "$WORK/SHA256SUMS" ]; then
+      if [ -n "$FROM" ]; then cp "$sums" "$WORK/SHA256SUMS"; else download SHA256SUMS >/dev/null 2>&1; fi
+    fi
     expected="$(grep " \*\{0,1\}$name\$" "$WORK/SHA256SUMS" | cut -d' ' -f1 || true)"
     if [ -n "$expected" ]; then
       if command -v sha256sum >/dev/null; then actual="$(sha256sum "$WORK/$name" | cut -d' ' -f1)"
