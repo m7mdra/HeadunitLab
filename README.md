@@ -74,6 +74,23 @@ Everything in the app is also available from the **`hlab`** command line, built 
   its own DHU / Logcat log.
 - Light / dark / system theme (Settings → Appearance).
 
+## Install
+Download from the [latest release](https://github.com/m7mdra/headunitmanager/releases/latest), or use the script
+(macOS / Linux):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/m7mdra/headunitmanager/main/scripts/install.sh | sh -s -- --gui
+```
+
+| Choice | What you get | Files |
+|---|---|---|
+| `--gui` | The Headunit Lab app (includes the engine). macOS → `/Applications`, Linux → `.deb` via apt. | `.dmg` / `.deb` / `.msi` |
+| `--core` | Engine + `hlab` CLI only, no window: for CI machines, servers, SSH. Needs Java 17+. Installed in `~/.local/share/headunit-lab`, `hlab` linked into `~/.local/bin`. | `headunit-lab-core-<version>.zip` |
+| `--all` (default) | Both | |
+
+Options: `--version 1.2.0` for a specific release, `--from DIR` to install already-downloaded files. Downloads are
+checked against `SHA256SUMS`. On Windows, run the `.msi`, or unzip the core and use `bin\hlab.bat`.
+
 ## Requirements
 - JDK 17+ (only needed to build).
 - Android SDK with **platform-tools** and **Android Auto Desktop Head Unit**
@@ -99,14 +116,15 @@ Package with a vendor JDK such as Amazon Corretto (`brew install --cask corretto
 formula, whose runtime can crash once bundled (JetBrains/compose-multiplatform#3107).
 
 ## Releases (GitHub Actions)
-`.github/workflows/installers.yml` runs the tests, then builds on GitHub's runners with Corretto 21:
-`.dmg` (macOS, Apple Silicon), `.msi` (Windows), `.deb` (Linux) and the `hlab` CLI `.zip`.
-- Every merge (push) to `main`: download the files from the run's *Artifacts*. Pull requests aren't checked.
-- Push a version tag to publish a GitHub Release with all files attached:
+`.github/workflows/installers.yml` runs the tests, then builds on GitHub's runners with Corretto 21: `.dmg`
+(macOS, Apple Silicon), `.msi` (Windows), `.deb` (Linux) and the core `.zip`.
+- Every push to `main`: download the files from the run's *Artifacts*.
+- A version tag publishes a GitHub Release with all files, `SHA256SUMS`, `install.sh` and the notes from
+  `docs/releases/<tag>.md`:
   ```bash
   git tag v1.2.0 && git push origin v1.2.0
   ```
-The installers are not code-signed, so macOS needs right-click → Open the first time (see below).
+  The tag sets the version (`-PappVersion`); `hlab --version` reports it.
 
 ## macOS permission for "bring to front"
 On macOS the DHU window is focused through AppleScript (System Events). The first time, macOS asks for

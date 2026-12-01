@@ -13,6 +13,7 @@ import com.github.ajalt.clikt.parameters.arguments.optional
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.options.versionOption
 import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.double
 import com.github.ajalt.clikt.parameters.types.int
@@ -72,6 +73,10 @@ class Hlab : CliktCommand("hlab") {
         Talks to the running Headunit Lab app, or starts a headless engine if none is running.
         TARGET is a serial, an alias, a unique part of the model name, or "all".
     """.trimIndent()
+
+    init {
+        versionOption(com.headunitlab.control.EngineHost.VERSION, names = setOf("--version", "-V"))
+    }
 
     override fun run() {
         currentContext.findOrSetObject { Globals(json, config) }

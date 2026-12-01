@@ -87,11 +87,27 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Checksums
+        run: |
+          cd dist
+          # GitHub turns spaces in asset names into dots; use the same names so the checksums match downloads.
+          for f in *\ *; do [ -e "$f" ] && mv "$f" "${f// /.}"; done
+          cp ../scripts/install.sh .
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - name: Release notes
+        id: notes
+        run: |
+          f="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$f" ]; then echo "file=$f" >> "$GITHUB_OUTPUT"; else echo "file=" >> "$GITHUB_OUTPUT"; fi
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/**/*
-          generate_release_notes: true
+          name: Headunit Lab ${{ github.ref_name }}
+          files: dist/*
+          body_path: ${{ steps.notes.outputs.file }}
+          generate_release_notes: ${{ steps.notes.outputs.file == '' }}

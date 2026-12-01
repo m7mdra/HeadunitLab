@@ -8,7 +8,7 @@ plugins {
 allprojects {
     group = "com.headunitlab"
     // CI passes -PappVersion=1.2.3 (from a v1.2.3 tag). Installers need MAJOR.MINOR.PATCH with MAJOR > 0.
-    version = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "1.1.0"
+    version = (findProperty("appVersion") as String?)?.removePrefix("v") ?: "1.2.0"
 }
 
 // Runs on any JDK 17+; bytecode targets 17.

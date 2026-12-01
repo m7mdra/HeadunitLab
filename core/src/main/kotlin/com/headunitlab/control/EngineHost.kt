@@ -43,7 +43,14 @@ class EngineHost(val engine: DeviceManager, private val mode: String, private va
     fun awaitStop() = stopped.await()
 
     companion object {
-        const val VERSION = "1.1.0"
+        /** Set at build time (headunit-lab-version.properties); "dev" when running from an IDE without it. */
+        val VERSION: String by lazy {
+            runCatching {
+                java.util.Properties().apply {
+                    EngineHost::class.java.getResourceAsStream("/headunit-lab-version.properties")!!.use { load(it) }
+                }.getProperty("version")
+            }.getOrNull() ?: "dev"
+        }
 
         /** Blocking headless run: `Headunit Lab --headless` and `hlab engine run`. */
         fun runHeadless(args: Array<String>) {

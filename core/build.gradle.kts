@@ -19,3 +19,13 @@ tasks.processResources {
         include("Dockerfile", "entrypoint.sh", "container.ini")
     }
 }
+
+// The version (root build / -PappVersion) is readable at runtime: engine, CLI and control API report it.
+val generateVersionResource by tasks.registering {
+    val out = layout.buildDirectory.dir("generated/version")
+    val ver = project.version.toString()
+    inputs.property("version", ver)
+    outputs.dir(out)
+    doLast { out.get().file("headunit-lab-version.properties").asFile.apply { parentFile.mkdirs(); writeText("version=$ver\n") } }
+}
+sourceSets.main { resources.srcDir(generateVersionResource) }
