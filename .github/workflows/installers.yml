@@ -65,7 +65,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest      # Apple Silicon
+          - os: macos-15          # Apple Silicon; pinned (macos-latest queued for long stretches)
             task: packageDmg
             files: app/build/compose/binaries/main/dmg/*.dmg
           - os: windows-latest
