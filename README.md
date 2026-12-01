@@ -119,12 +119,12 @@ formula, whose runtime can crash once bundled (JetBrains/compose-multiplatform#3
 `.github/workflows/installers.yml` runs the tests, then builds on GitHub's runners with Corretto 21: `.dmg`
 (macOS, Apple Silicon), `.msi` (Windows), `.deb` (Linux) and the core `.zip`.
 - Every push to `main`: download the files from the run's *Artifacts*.
-- A version tag publishes a GitHub Release with all files, `SHA256SUMS`, `install.sh` and the notes from
-  `docs/releases/<tag>.md`:
-  ```bash
-  git tag v1.2.0 && git push origin v1.2.0
-  ```
-  The tag sets the version (`-PappVersion`); `hlab --version` reports it.
+- **Publish a release** — on GitHub: *Actions → Installers → Run workflow*, enter a version such as `1.3.0`.
+  It builds everything, creates tag `v1.3.0` on that commit and publishes the release with all files,
+  `SHA256SUMS`, `install.sh` and the notes from `docs/releases/v1.3.0.md` (write that file first; without it,
+  GitHub generates notes from the commits). Badly formatted or already-released versions are refused.
+  Pushing a tag (`git tag v1.3.0 && git push origin v1.3.0`) does the same.
+  The version is passed as `-PappVersion`; `hlab --version` reports it.
 
 ## macOS permission for "bring to front"
 On macOS the DHU window is focused through AppleScript (System Events). The first time, macOS asks for
