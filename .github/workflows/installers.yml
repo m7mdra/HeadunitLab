@@ -118,12 +118,14 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: |
-          cd dist
+          # Artifacts keep their folders (the Linux one has app/… and cli/…): flatten into one folder.
           # GitHub turns spaces in asset names into dots; use the same names so the checksums match downloads.
-          for f in *\ *; do [ -e "$f" ] && mv "$f" "${f// /.}"; done
-          cp ../scripts/install.sh .
-          sha256sum * > SHA256SUMS
-          cat SHA256SUMS
+          mkdir release
+          find dist -type f -print0 | while IFS= read -r -d '' f; do
+            n="$(basename "$f")"; mv "$f" "release/${n// /.}"
+          done
+          cp scripts/install.sh release/
+          cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - name: Release notes
         id: notes
         run: |
@@ -136,6 +138,6 @@ jobs:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
           name: Headunit Lab ${{ env.TAG }}
-          files: dist/*
+          files: release/*
           body_path: ${{ steps.notes.outputs.file }}
           generate_release_notes: ${{ steps.notes.outputs.file == '' }}
