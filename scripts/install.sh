@@ -1,8 +1,8 @@
 #!/bin/sh
 # Headunit Lab installer for macOS and Linux.
 #
-#   Public repo:   curl -fsSL https://raw.githubusercontent.com/m7mdra/HeadunitManager/main/scripts/install.sh | sh -s -- --gui
-#   Private repo:  gh api repos/m7mdra/HeadunitManager/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | sh -s -- --gui
+#   Public repo:   curl -fsSL https://raw.githubusercontent.com/m7mdra/HeadunitLab/main/scripts/install.sh | sh -s -- --gui
+#   Private repo:  gh api repos/m7mdra/HeadunitLab/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | sh -s -- --gui
 #
 # Access, first that works: the GitHub CLI if logged in (`gh auth login`), a token in GITHUB_TOKEN / GH_TOKEN,
 # else anonymous (public repos only).
@@ -17,7 +17,7 @@
 #   --prefix DIR      where the core goes (default ~/.local/share/headunit-lab); `hlab` is linked into ~/.local/bin
 set -eu
 
-REPO="m7mdra/HeadunitManager"
+REPO="m7mdra/HeadunitLab"
 MODE="all"
 VERSION=""
 FROM=""
