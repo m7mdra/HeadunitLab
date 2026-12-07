@@ -232,3 +232,6 @@ core/  engine, no UI dependencies
 app/   Compose desktop UI (device list, control panel, profile editor, dialogs); `--headless` mode
 cli/   `hlab` (Clikt), a thin client of the control API
 ```
+
+## License
+[MIT](LICENSE).
