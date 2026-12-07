@@ -75,16 +75,16 @@ Everything in the app is also available from the **`hlab`** command line, built 
 - Light / dark / system theme (Settings → Appearance).
 
 ## Install
-Download from the [latest release](https://github.com/m7mdra/HeadunitManager/releases/latest), or use the script
+Download from the [latest release](https://github.com/m7mdra/HeadunitLab/releases/latest), or use the script
 (macOS / Linux).
 
 While the repository is **private**, install with the GitHub CLI (once: `brew install gh && gh auth login`):
 ```bash
-gh api repos/m7mdra/HeadunitManager/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | sh -s -- --gui
+gh api repos/m7mdra/HeadunitLab/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | sh -s -- --gui
 ```
 Once it's **public**, no login is needed:
 ```bash
-curl -fsSL https://raw.githubusercontent.com/m7mdra/HeadunitManager/main/scripts/install.sh | sh -s -- --gui
+curl -fsSL https://raw.githubusercontent.com/m7mdra/HeadunitLab/main/scripts/install.sh | sh -s -- --gui
 ```
 The script downloads with `gh` when you're logged in, else with a `GITHUB_TOKEN` / `GH_TOKEN` if set, else
 anonymously (public only).
