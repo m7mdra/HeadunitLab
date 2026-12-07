@@ -9,7 +9,7 @@ Everything in the app is also available from the **`hlab`** command line, built 
 
 | Dark | Light |
 |---|---|
-| ![Dark theme](docs/screenshot-dark.png) | ![Light theme](docs/screenshot-light.png) |
+| ![Headunit Lab, dark theme](docs/assets/app-dark.webp) | ![Headunit Lab, light theme](docs/assets/app-light.webp) |
 
 ## Features
 - Lists every adb device and emulator with its adb state (online / unauthorized / offline / no permissions…)
