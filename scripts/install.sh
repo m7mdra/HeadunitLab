@@ -33,9 +33,10 @@ while [ $# -gt 0 ]; do
     --core) MODE="core" ;;
     --gui)  MODE="gui" ;;
     --all)  MODE="all" ;;
-    --version) VERSION="${2#v}"; shift ;;
-    --from) FROM="$2"; shift ;;
-    --prefix) PREFIX="$2"; shift ;;
+    --version|--from|--prefix)
+      [ -n "${2:-}" ] || die "$1 needs a value (try --help)"
+      case "$1" in --version) VERSION="${2#v}" ;; --from) FROM="$2" ;; --prefix) PREFIX="$2" ;; esac
+      shift ;;
     -h|--help) sed -n '2,21p' "$0" 2>/dev/null || true; exit 0 ;;
     *) die "unknown option: $1 (try --help)" ;;
   esac
@@ -76,7 +77,8 @@ if [ -n "$FROM" ]; then
 else
   [ "$AUTH" = gh ] || command -v curl >/dev/null || die "curl is required"
   if [ -n "$VERSION" ]; then path="repos/$REPO/releases/tags/v$VERSION"; else path="repos/$REPO/releases/latest"; fi
-  say "Looking up ${VERSION:+v$VERSION}${VERSION:-the latest release} (access: $AUTH)…"
+  if [ -n "$VERSION" ]; then what="v$VERSION"; else what="the latest release"; fi
+  say "Looking up $what (access: $AUTH)…"
   JSON="$(api_get "$path")" || {
     [ "$AUTH" = none ] && die "couldn't read the release. If the repository is private: run 'gh auth login' (or set GITHUB_TOKEN) and try again."
     die "couldn't read $path"
@@ -105,22 +107,27 @@ download() {
   esac
 }
 
-# fetch <name-or-path>: gets it into $WORK, checks it against SHA256SUMS when the release has one, prints the path
+# fetch <name-or-path>: gets it into $WORK, checks it against the release's SHA256SUMS, prints the path.
+# A download without a checksum is refused; for files the user already has (--from) that is only a warning.
 fetch() {
   name="$(basename "$1")"
   if [ -n "$FROM" ]; then cp "$1" "$WORK/$name"
   else say "Downloading $name"; download "$name" >&2; fi
-  sums="$(pick 'SHA256SUMS$' || true)"
-  if [ -n "$sums" ]; then
-    if [ ! -f "$WORK/SHA256SUMS" ]; then
-      if [ -n "$FROM" ]; then cp "$sums" "$WORK/SHA256SUMS"; else download SHA256SUMS >/dev/null 2>&1; fi
-    fi
-    expected="$(grep " \*\{0,1\}$name\$" "$WORK/SHA256SUMS" | cut -d' ' -f1 || true)"
-    if [ -n "$expected" ]; then
-      if command -v sha256sum >/dev/null; then actual="$(sha256sum "$WORK/$name" | cut -d' ' -f1)"
-      else actual="$(shasum -a 256 "$WORK/$name" | cut -d' ' -f1)"; fi
-      [ "$expected" = "$actual" ] || die "checksum mismatch for $name"
-    fi
+  if [ ! -f "$WORK/SHA256SUMS" ]; then
+    sums="$(pick '(^|/)SHA256SUMS$' || true)"
+    if [ -z "$sums" ]; then : > "$WORK/SHA256SUMS"
+    elif [ -n "$FROM" ]; then cp "$sums" "$WORK/SHA256SUMS"
+    else download SHA256SUMS >/dev/null 2>&1 || die "couldn't download SHA256SUMS"; fi
+  fi
+  # "<sum>  <name>" or "<sum> *<name>"; a name can contain spaces.
+  expected="$(awk -v n="$name" '{ f = $0; sub(/^[^ ]+ [ *]/, "", f) } f == n { print $1; exit }' "$WORK/SHA256SUMS")"
+  if [ -z "$expected" ]; then
+    [ -n "$FROM" ] || die "the release has no checksum for $name, so it can't be verified"
+    warn "no checksum for $name in $FROM: installing it unverified"
+  else
+    if command -v sha256sum >/dev/null; then actual="$(sha256sum "$WORK/$name" | cut -d' ' -f1)"
+    else actual="$(shasum -a 256 "$WORK/$name" | cut -d' ' -f1)"; fi
+    [ "$expected" = "$actual" ] || die "checksum mismatch for $name"
   fi
   printf '%s\n' "$WORK/$name"
 }
@@ -172,12 +179,17 @@ install_gui_mac() {
   [ -n "$app" ] || { hdiutil detach -quiet "$mnt"; die "no app inside the .dmg"; }
   dest="/Applications"; [ -w "$dest" ] || dest="$HOME/Applications"
   mkdir -p "$dest"
-  rm -rf "$dest/$(basename "$app")"
-  cp -R "$app" "$dest/"
+  name="$(basename "$app")"
+  # Copy first, then swap: if the copy fails, the installed app is still there.
+  new="$dest/.$name.new"
+  rm -rf "$new"
+  cp -R "$app" "$new" || { rm -rf "$new"; hdiutil detach -quiet "$mnt"; die "couldn't copy $name to $dest"; }
   hdiutil detach -quiet "$mnt"
   # Not code-signed: clear the download quarantine so it opens without the "damaged" warning.
-  xattr -dr com.apple.quarantine "$dest/$(basename "$app")" 2>/dev/null || true
-  say "Installed $(basename "$app") in $dest"
+  xattr -dr com.apple.quarantine "$new" 2>/dev/null || true
+  rm -rf "${dest:?}/$name"
+  mv "$new" "$dest/$name"
+  say "Installed $name in $dest"
 }
 
 install_gui_linux() {
