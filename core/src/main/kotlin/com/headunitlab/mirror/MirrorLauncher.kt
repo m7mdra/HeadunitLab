@@ -1,6 +1,8 @@
 package com.headunitlab.mirror
 
+import com.headunitlab.adb.ProcessRunner
 import com.headunitlab.dhu.DhuArgs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,25 +30,28 @@ class MirrorLauncher(
      * True only if the configured/detected binary really is scrcpy: it must run `--version`
      * successfully and mention "scrcpy". Cached per path + modification time, so polling is cheap.
      */
-    fun isAvailable(): Boolean {
+    suspend fun isAvailable(): Boolean {
         val file = mirrorPath()?.let(::File)?.takeIf { it.canExecute() } ?: return false
         val path = file.absolutePath
         val modified = file.lastModified()
         lastProbe?.let { if (it.path == path && it.modified == modified) return it.ok }
-        val ok = isScrcpy(probeVersion(path))
+        val ok = isScrcpy(versionOf(path))
         lastProbe = Probe(path, modified, ok)
         return ok
     }
 
-    private fun probeVersion(path: String): String? = runCatching {
-        val p = ProcessBuilder(path, "--version").redirectErrorStream(true).start()
-        p.outputStream.close()
-        val out = p.inputStream.bufferedReader().readText()
-        if (!p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); null }
-        else if (p.exitValue() == 0) out else null
-    }.getOrNull()
+    private suspend fun versionOf(path: String): String? =
+        try {
+            ProcessRunner.run(listOf(path, "--version"), VERSION_TIMEOUT_MS).takeIf { it.ok }?.combined
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 
     companion object {
+        private const val VERSION_TIMEOUT_MS = 5_000L
+
         /** `scrcpy --version` prints e.g. "scrcpy 3.1 <https://github.com/Genymobile/scrcpy>". */
         fun isScrcpy(versionOutput: String?): Boolean =
             versionOutput != null && versionOutput.lineSequence().any { it.trim().startsWith("scrcpy", ignoreCase = true) }

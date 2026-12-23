@@ -249,12 +249,14 @@ class DeviceManager(
             configProblem?.let { log(GLOBAL_LOG, "ERROR: $it") }
             log(GLOBAL_LOG, "adb: ${resolvedAdbPath()}")
             log(GLOBAL_LOG, "DHU: ${resolvedDhuPath()}")
-            val mirror = resolvedMirrorPath()
-            log(GLOBAL_LOG, "Mirroring: " + when {
-                mirror == null -> "scrcpy not found — Mirror button hidden"
-                mirrorLauncher.isAvailable() -> mirror
-                else -> "$mirror is not a working scrcpy — Mirror button hidden"
-            })
+            launch {
+                val mirror = resolvedMirrorPath()
+                log(GLOBAL_LOG, "Mirroring: " + when {
+                    mirror == null -> "scrcpy not found — Mirror button hidden"
+                    mirrorLauncher.isAvailable() -> mirror
+                    else -> "$mirror is not a working scrcpy — Mirror button hidden"
+                })
+            }
             // Containers left over from a crash would hold ports and the phones' head unit servers.
             launch(Dispatchers.IO) { if (containers.problem() == null) containers.removeStale() }
             while (isActive) {
@@ -274,9 +276,12 @@ class DeviceManager(
 
     suspend fun refresh() = refreshLock.withLock { scan() }
 
+    private var mirrorCheck: Job? = null
+
     private suspend fun scan() {
+        // On its own: a program that hangs instead of reporting its version must not hold up the device list.
+        if (mirrorCheck?.isActive != true) mirrorCheck = scope.launch { _mirrorAvailable.value = mirrorLauncher.isAvailable() }
         try {
-            _mirrorAvailable.value = mirrorLauncher.isAvailable()
             val list = try {
                 adb.listDevices().also { _adbError.value = null }
             } catch (e: CancellationException) {
@@ -934,7 +939,7 @@ class DeviceManager(
         if (mirrorProcesses.containsKey(serial)) stopMirror(serial) else startMirror(serial)
     }
 
-    fun setMirror(serial: String, on: Boolean): ActionResult {
+    suspend fun setMirror(serial: String, on: Boolean): ActionResult {
         if (on == mirrorProcesses.containsKey(serial)) return ActionResult.ok(if (on) "Already mirroring" else "Not mirroring")
         if (on && !mirrorLauncher.isAvailable()) return ActionResult.fail("scrcpy not found — install it or set its path in Settings")
         if (on) startMirror(serial) else stopMirror(serial)
