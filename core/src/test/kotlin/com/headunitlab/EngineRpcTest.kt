@@ -3,6 +3,7 @@ package com.headunitlab
 import com.headunitlab.control.EngineRpc
 import com.headunitlab.control.RpcException
 import com.headunitlab.control.RpcRequest
+import com.headunitlab.model.SessionStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -71,6 +72,20 @@ class EngineRpcTest {
         assertEquals(listOf("Not running"), rpc.call("stop", "target" to "A").messages())
         rpc.call("start", "target" to "A")
         assertEquals(listOf("Stopped"), rpc.call("stop", "target" to "A").messages())
+    }
+
+    @Test
+    fun stopAllReachesEveryDeviceOfAStartAll() = runBlocking<Unit> {
+        fake.put("delay-shell", "1")
+        val engine = fake.engine()
+        engine.refresh()
+        val rpc = EngineRpc(engine) {}
+        val start = async(Dispatchers.IO) { rpc.call("start", "target" to "all") }
+        waitUntil("a start in progress") { engine.currentRows().any { it.session is SessionStatus.Starting } }
+        Thread.sleep(200)
+        assertEquals(2, rpc.call("stop", "target" to "all")["results"]!!.jsonArray.size)
+        assertEquals("false", start.await()["ok"]!!.jsonPrimitive.content)
+        assertEquals(emptyList(), fake.lines("dhu-calls"))
     }
 
     @Test

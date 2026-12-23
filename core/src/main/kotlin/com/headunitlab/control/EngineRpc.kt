@@ -6,6 +6,9 @@ import com.headunitlab.engine.LogBuffer
 import com.headunitlab.engine.TargetException
 import com.headunitlab.model.DeviceRow
 import com.headunitlab.model.SessionStatus
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -69,7 +72,8 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
                     val serials = targets(p)
                     val wait = p.bool("wait") ?: true
                     if (!wait) { serials.forEach(engine::start); results(serials.associateWith { ActionResult.ok("Starting") }) }
-                    else results(serials.associateWith { s -> engine.startSession(s).toResult() })
+                    // All at once: a stop then finds every one of them, also those that would still be waiting their turn.
+                    else results(coroutineScope { serials.map { s -> async { s to engine.startSession(s).toResult() } }.awaitAll() }.toMap())
                 }
                 "stop" -> {
                     if (p.str("target").equals("all", true)) {
