@@ -126,7 +126,7 @@ class ContainerRuntime(
     fun run(spec: RunSpec): Process {
         val cmd = mutableListOf(
             "run", "--rm", "-t", "--name", spec.name, "--platform", "linux/amd64",
-            "--label", LABEL,
+            "--label", LABEL, "--label", "$OWNER_LABEL=$owner",
             "-e", "ADB_PORT=${spec.hostAdbPort}", "-e", "VNC_PASSWORD", // its value comes from the environment: arguments show up in the process list
         )
         cmd += if (spec.hostNetwork) listOf("--network", "host", "-e", "HOST_NETWORK=1", "-e", "VNC_PORT=${spec.vncPort}")
@@ -156,15 +156,22 @@ class ContainerRuntime(
         runCatching { docker(listOf("rm", "-f", name), 20_000) }
     }
 
-    /** Removes containers left behind by a previous run of the app (e.g. after a crash). */
+    /** Tells our containers from those of another engine, e.g. of another user: each has its own data folder. */
+    private val owner = MessageDigest.getInstance("SHA-256").digest(workDir.absolutePath.encodeToByteArray())
+        .take(8).joinToString("") { "%02x".format(it) }
+
+    /** Removes containers left behind by a previous run of this engine (e.g. after a crash). */
     suspend fun removeStale() {
-        val r = runCatching { docker(listOf("ps", "-aq", "--filter", "label=$LABEL"), 10_000) }.getOrNull() ?: return
-        val ids = r.stdout.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val format = "{{.ID}} {{.Label \"$OWNER_LABEL\"}}"
+        val r = runCatching { docker(listOf("ps", "-a", "--filter", "label=$LABEL", "--format", format), 10_000) }.getOrNull() ?: return
+        // Containers of older versions name no owner; they can only be leftovers.
+        val ids = r.stdout.lines().map { it.trim().split(' ') }.filter { it[0].isNotEmpty() && it.getOrElse(1) { owner } == owner }.map { it[0] }
         if (ids.isNotEmpty()) runCatching { docker(listOf("rm", "-f") + ids, 30_000) }
     }
 
     companion object {
         const val LABEL = "com.headunitlab.dhu=1"
+        private const val OWNER_LABEL = "com.headunitlab.owner"
 
         /** GUI apps don't inherit the shell PATH, so look in the usual install locations too. */
         fun findDocker(): String? {

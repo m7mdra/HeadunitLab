@@ -246,6 +246,9 @@ class DeviceManager(
 
     // ================================================================ polling
 
+    /** Containers left over from a crash would hold ports and the phones' head unit servers. */
+    private val containerCleanup = scope.launch(Dispatchers.IO, CoroutineStart.LAZY) { if (containers.problem() == null) containers.removeStale() }
+
     fun startPolling() {
         scope.launch {
             log(GLOBAL_LOG, "Config: ${store.file.absolutePath} (${store.source.label})")
@@ -260,8 +263,7 @@ class DeviceManager(
                     else -> "$mirror is not a working scrcpy — Mirror button hidden"
                 })
             }
-            // Containers left over from a crash would hold ports and the phones' head unit servers.
-            launch(Dispatchers.IO) { if (containers.problem() == null) containers.removeStale() }
+            containerCleanup.start()
             while (isActive) {
                 runCatching { refresh() }.onFailure { log(GLOBAL_LOG, "Refresh failed: ${it.message}") }
                 delay(settings.value.pollIntervalMs.coerceAtLeast(500))
@@ -489,6 +491,7 @@ class DeviceManager(
                 if (usb) return fail(serial, "The embedded display needs the ADB transport (USB/AOA can't reach a container). Change the profile's transport or display.")
                 setSession(serial, SessionStatus.Starting("Checking Docker"))
                 containers.problem()?.let { return fail(serial, it) }
+                containerCleanup.join() // it must not find the container we are about to start
                 if (!containers.imageExists()) {
                     setSession(serial, SessionStatus.Starting("Building DHU image (first time: a few minutes)"))
                     log(serial, "Building the DHU container image ${containers.imageTag} — downloads Debian packages and DHU from Google")
