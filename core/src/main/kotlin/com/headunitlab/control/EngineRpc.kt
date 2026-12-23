@@ -50,6 +50,7 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
         "alias" to "target, [alias] — name a device (empty clears)",
         "autostart" to "target, on — start DHU automatically when connected",
         "help" to "This list",
+        "ping" to "Check that the engine answers",
         "shutdown" to "Stop the engine (headless only)",
     )
 
@@ -59,6 +60,7 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
         return try {
             when (req.method) {
                 "status" -> status()
+                "ping" -> buildJsonObject {}
                 "help" -> buildJsonObject { methods.forEach { (k, v) -> put(k, v) } }
 
                 "start" -> {
@@ -154,7 +156,7 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
 
     private companion object {
         /** Methods that work without the device list, so they don't wait for the first scan. */
-        val NO_DEVICES = setOf("help", "shutdown", "profiles", "micSamples", "pair", "connect", "disconnect", "discover")
+        val NO_DEVICES = setOf("ping", "help", "shutdown", "profiles", "micSamples", "pair", "connect", "disconnect", "discover")
     }
 
     // ---------------------------------------------------------------- views

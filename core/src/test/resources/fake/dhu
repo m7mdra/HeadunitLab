@@ -1,6 +1,7 @@
 #!/bin/bash
 # Stand-in Desktop Head Unit: reads console commands until "quit" or end of input. Files next to this script:
 #   dhu-exit      "SECONDS CODE": exit by itself after that time
+#   dhu-quit      seconds it takes to end after "quit"
 #   dhu-calls     log of every start, with its arguments
 #   dhu-input     every console command received
 #   dhu-picture   if present, `screenshot PATH` writes its content to PATH, in two steps
@@ -10,7 +11,7 @@ if [ -f "$D/dhu-exit" ]; then read -r seconds code < "$D/dhu-exit"; sleep "$seco
 while read -r line; do
   echo "$line" >> "$D/dhu-input"
   case "$line" in
-    quit) exit 0 ;;
+    quit) [ -f "$D/dhu-quit" ] && sleep "$(cat "$D/dhu-quit")"; exit 0 ;;
     "screenshot "*) if [ -f "$D/dhu-picture" ]; then p="${line#screenshot }"; printf 'half' > "$p"; sleep 0.5; cat "$D/dhu-picture" > "$p"
                     else echo "[E]: Don't have video focus - nothing to screenshot."; fi ;;
   esac

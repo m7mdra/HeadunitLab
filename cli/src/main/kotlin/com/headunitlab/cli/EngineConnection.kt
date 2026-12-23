@@ -4,14 +4,17 @@ import com.github.ajalt.clikt.core.CliktError
 import com.headunitlab.control.ControlClient
 import com.headunitlab.control.ControlFile
 import com.headunitlab.control.ControlInfo
+import com.headunitlab.control.EngineHost
 import com.headunitlab.control.RpcResponse
 import com.headunitlab.store.StateStore
 import kotlinx.serialization.json.JsonObject
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * Finds the running engine (GUI or headless) through `control.json`. If none is running, starts a
- * headless engine in the background from this CLI's own Java + classpath and waits for it.
+ * headless engine in the background from this CLI's own Java + classpath and waits for it. When several
+ * commands do that at once, one of the engines gets the lock and all commands use that one.
  */
 class EngineConnection(private val config: String?) {
     private var info: ControlInfo? = null
@@ -26,8 +29,8 @@ class EngineConnection(private val config: String?) {
     fun call(method: String, params: JsonObject): RpcResponse =
         try {
             ControlClient(ensure()).call(method, params)
-        } catch (e: java.net.ConnectException) {
-            throw CliktError("Engine not reachable (${e.message}). Try `hlab engine status`.")
+        } catch (e: java.io.IOException) {
+            throw CliktError("The engine stopped answering (${e.message ?: e::class.simpleName}). Try again; `hlab engine status` shows if one is running.")
         }
 
     fun describe(): String = ControlFile.live()?.let {
@@ -37,8 +40,11 @@ class EngineConnection(private val config: String?) {
     fun stopEngine(): String {
         val live = ControlFile.live() ?: return "No engine running."
         if (live.mode != "headless") return "The engine belongs to the Headunit Lab app (pid ${live.pid}); quit the app to stop it."
-        ControlClient(live).call("shutdown", JsonObject(emptyMap()))
-        return "Engine stopped."
+        call("shutdown", JsonObject(emptyMap()))
+        // It answers first and then ends its sessions.
+        val process = ProcessHandle.of(live.pid).orElse(null) ?: return "Engine stopped."
+        val ended = runCatching { process.onExit().get(EngineHost.HANDOVER_MS, TimeUnit.MILLISECONDS) }.isSuccess
+        return if (ended) "Engine stopped." else "The engine is still ending its sessions (pid ${live.pid})."
     }
 
     private fun spawnHeadless(): ControlInfo {
@@ -48,16 +54,19 @@ class EngineConnection(private val config: String?) {
         val cmd = listOf(java, "-cp", cp, "com.headunitlab.cli.MainKt") +
             listOfNotNull(config?.let { "--config=${File(it).absolutePath}" }) + listOf("engine", "run")
         System.err.println("Starting headless engine (log: ${log.path})…")
-        ProcessBuilder(cmd)
+        val engine = ProcessBuilder(cmd)
             .redirectErrorStream(true)
             .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             .redirectInput(ProcessBuilder.Redirect.from(File(if (File("/dev/null").exists()) "/dev/null" else "NUL")))
             .start()
-        val deadline = System.currentTimeMillis() + 30_000
+        // The new engine may first wait for an earlier one to end its sessions.
+        val deadline = System.currentTimeMillis() + EngineHost.HANDOVER_MS + 30_000
         while (System.currentTimeMillis() < deadline) {
+            val ended = !engine.isAlive // read first: it ends without starting when another engine is live by then
             ControlFile.live()?.let { return it }
+            if (ended) break
             Thread.sleep(250)
         }
-        throw CliktError("Headless engine didn't start within 30 s — see ${log.path}")
+        throw CliktError("The headless engine didn't start. See ${log.path}")
     }
 }
