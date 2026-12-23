@@ -30,14 +30,21 @@ import com.headunitlab.route.RouteCommands
 import com.headunitlab.route.RoutePlan
 import com.headunitlab.route.playRoute
 import com.headunitlab.store.StateStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -52,6 +59,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.time.LocalDateTime
@@ -199,12 +207,15 @@ class DeviceManager(
         var vncPort: Int? = null,
         var dhu: HeadUnit? = null,
         var stoppedByUser: Boolean = false,
+        /** Set when DHU ended, also when that was before the session became active. */
+        var exitCode: Int? = null,
     )
 
     private val sessionsLock = Mutex()
     private val active = mutableMapOf<String, ActiveSession>()
-    /** Serials currently inside start(), to ignore double clicks. */
-    private val busy = mutableSetOf<String>()
+    /** Starts in progress by serial; cancelling one undoes what it has done so far. */
+    private val starting = mutableMapOf<String, Deferred<SessionStatus>>()
+    private var closed = false
 
     private val mirrorProcesses = ConcurrentHashMap<String, Process>()
     private val routeJobs = ConcurrentHashMap<String, Job>()
@@ -278,7 +289,7 @@ class DeviceManager(
         logcats.keys.filter { it !in usable }.forEach { setLogcat(it, false) }
         routeJobs.keys.filter { it !in usable }.forEach { stopRoute(it) }
         if (!settings.value.autoStopOnDisconnect) return
-        val gone = sessionsLock.withLock { active.keys.filter { it !in usable } }
+        val gone = sessionsLock.withLock { (active.keys + starting.keys).filter { it !in usable } }
         gone.forEach { serial ->
             log(serial, "Device disconnected — stopping DHU")
             stop(serial, reason = "Device disconnected", byUser = false)
@@ -307,7 +318,7 @@ class DeviceManager(
             val profile = state.profileFor(d.serial)
             val usb = profile.transport == Transport.USB && !d.isEmulator
             if (!usb && serverStatus.value[d.serial] != ServerStatus.RUNNING) continue
-            val skip = sessionsLock.withLock { d.serial in active || d.serial in busy }
+            val skip = sessionsLock.withLock { d.serial in active || d.serial in starting }
             if (skip) continue
 
             val attempts = autoAttempts.getOrPut(d.serial) { ArrayDeque() }
@@ -414,19 +425,29 @@ class DeviceManager(
     }
 
     suspend fun stopAllAndWait(): List<String> {
-        val serials = sessionsLock.withLock { active.keys.toList() }
-        serials.forEach { stop(it, reason = null, byUser = true) }
+        val serials = sessionsLock.withLock { (active.keys + starting.keys).toList() }
+        coroutineScope { serials.forEach { launch { stop(it, reason = null, byUser = true) } } }
         return serials
     }
 
-    /** Starts DHU for one device and returns the resulting status (Running or Failed). */
+    /** Starts DHU for one device and returns the resulting status: Running, Failed, or Idle when it was stopped meanwhile. */
     suspend fun startSession(serial: String, manual: Boolean = true): SessionStatus {
         if (manual) userStopped.remove(serial)
-        sessionsLock.withLock {
+        val start = sessionsLock.withLock {
             active[serial]?.let { s -> return SessionStatus.Running(s.localPort, s.dhu?.pid ?: -1) }
-            if (serial in busy) return SessionStatus.Starting("already starting")
-            busy += serial
+            if (serial in starting) return SessionStatus.Starting("already starting")
+            if (closed) return SessionStatus.Failed("The engine is shutting down")
+            scope.async { launchSession(serial) }.also { starting[serial] = it }
         }
+        return try {
+            start.await()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive() // rethrows if it was our caller that got cancelled
+            SessionStatus.Idle
+        }
+    }
+
+    private suspend fun launchSession(serial: String): SessionStatus {
         var session: ActiveSession? = null
         try {
             val device = devices.value.firstOrNull { it.serial == serial }
@@ -495,9 +516,14 @@ class DeviceManager(
                 onExit = { code -> scope.launch { onDhuExit(serial, created, code) } },
             )
             created.dhu = dhu
-            sessionsLock.withLock { active[serial] = created }
             val running = SessionStatus.Running(created.localPort, dhu.pid, vnc)
-            setSession(serial, running)
+            // In one step, so a stop finds either the start or the running session.
+            sessionsLock.withLock {
+                created.exitCode?.let { throw IllegalStateException("DHU exited with code $it — see log") }
+                active[serial] = created
+                starting.remove(serial)
+                setSession(serial, running)
+            }
 
             if (settings.value.focusOnStart && dhu.windowed) {
                 scope.launch {
@@ -507,11 +533,15 @@ class DeviceManager(
             }
             return running
         } catch (e: Exception) {
-            _layouts.update { it - serial }
-            session?.let { releasePorts(it) }
+            withContext(NonCancellable) {
+                _layouts.update { it - serial }
+                session?.let { endSession(it) }
+            }
+            if (e is CancellationException) throw e
             return fail(serial, e.message ?: e::class.simpleName.orEmpty())
         } finally {
-            sessionsLock.withLock { busy -= serial }
+            val me = currentCoroutineContext()[Job]
+            withContext(NonCancellable) { sessionsLock.withLock { if (starting[serial] === me) starting.remove(serial) } }
         }
     }
 
@@ -551,16 +581,15 @@ class DeviceManager(
             val code = runCatching { process.waitFor() }.getOrDefault(-1)
             onDhuExit(serial, session, code)
         }
+        val dhu = ContainerDhu(name, process, containers)
+        session.dhu = dhu
         // Wait until the container's command pipe exists, so console commands work right away.
         val ready = withTimeoutOrNull(30_000) {
             while (process.isAlive && !containers.pipeReady(name)) delay(500)
             process.isAlive
         }
-        if (ready != true) {
-            runCatching { containers.remove(name) }
-            throw IllegalStateException("The DHU container didn't start — see the log")
-        }
-        return ContainerDhu(name, process, containers) to VncEndpoint("127.0.0.1", vncPort, password)
+        if (ready != true) throw IllegalStateException("The DHU container didn't start — see the log")
+        return dhu to VncEndpoint("127.0.0.1", vncPort, password)
     }
 
     /**
@@ -649,6 +678,12 @@ class DeviceManager(
                 adb.forward(device, port, profile.remotePort, mode)
                 return ActiveSession(device, port, mode, ownsForward = true, profile = profile, slot = slot)
             } catch (e: Exception) {
+                // Cancelled while adb was at work: the forward may exist by now.
+                if (e is CancellationException) withContext(NonCancellable) {
+                    runCatching {
+                        if (mode == ForwardMode.EMULATOR_REDIR || port in adb.existingForwards(device.serial, profile.remotePort)) adb.removeForward(device, port, mode)
+                    }
+                }
                 synchronized(heldPorts) { heldPorts -= port }
                 if (e !is PortTakenException || refused.size >= MAX_REFUSED_PORTS) throw e
                 refused += port
@@ -658,6 +693,7 @@ class DeviceManager(
 
     private suspend fun onDhuExit(serial: String, session: ActiveSession, code: Int) {
         val isCurrent = sessionsLock.withLock {
+            session.exitCode = code
             if (active[serial] === session) { active.remove(serial); true } else false
         }
         if (!isCurrent) return
@@ -678,17 +714,31 @@ class DeviceManager(
 
     suspend fun stopSession(serial: String): Boolean = stop(serial, reason = null, byUser = true)
 
+    /** Ends a running session, or a start in progress. */
     private suspend fun stop(serial: String, reason: String?, byUser: Boolean): Boolean {
         if (byUser) userStopped += serial
-        val session = sessionsLock.withLock { active.remove(serial) } ?: return false
-        session.stoppedByUser = true
+        val start = sessionsLock.withLock { starting[serial] }
+        start?.cancelAndJoin()
+        val session = sessionsLock.withLock {
+            // A start cancelled before it ran never removes itself.
+            if (starting[serial] === start) starting.remove(serial)
+            active.remove(serial)
+        }
+        if (start == null && session == null) return false
         _layouts.update { it - serial }
-        stopRoute(serial)
-        session.dhu?.stop()
-        releasePorts(session)
+        if (session != null) {
+            session.stoppedByUser = true
+            stopRoute(serial)
+            endSession(session)
+        }
         setSession(serial, if (reason == null) SessionStatus.Idle else SessionStatus.Failed(reason))
         log(serial, "Stopped${reason?.let { " ($it)" } ?: ""}")
         return true
+    }
+
+    private suspend fun endSession(session: ActiveSession) {
+        withContext(Dispatchers.IO) { session.dhu?.stop() }
+        releasePorts(session)
     }
 
     /** Removes the session's forward (if we made it) and frees its host ports. */
@@ -832,7 +882,7 @@ class DeviceManager(
                         }
                     },
                 )
-            }.onFailure { if (it !is kotlinx.coroutines.CancellationException) log(serial, "Route stopped: ${it.message}") }
+            }.onFailure { if (it !is CancellationException) log(serial, "Route stopped: ${it.message}") }
             routeProgress.update { it - serial }
             routeJobs.remove(serial)
             log(serial, "Route \"$name\" finished")
@@ -1060,8 +1110,8 @@ class DeviceManager(
     fun shutdown() = runBlocking {
         routeJobs.keys.toList().forEach(::stopRoute)
         logcats.keys.toList().forEach { setLogcat(it, false) }
-        val serials = sessionsLock.withLock { active.keys.toList() }
-        serials.forEach { stop(it, reason = null, byUser = false) }
+        val serials = sessionsLock.withLock { closed = true; (active.keys + starting.keys).toList() }
+        coroutineScope { serials.forEach { launch { stop(it, reason = null, byUser = false) } } }
         mirrorProcesses.keys.toList().forEach(::stopMirror)
         saveLatest()
         scope.cancel()

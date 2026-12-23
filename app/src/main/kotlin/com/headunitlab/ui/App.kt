@@ -62,7 +62,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
             Header(
                 compact = compact,
                 deviceCount = rows.size,
-                runningCount = rows.count { it.session is SessionStatus.Running },
+                activeCount = rows.count { it.session is SessionStatus.Running || it.session is SessionStatus.Starting },
                 onProfiles = { showProfiles = true },
                 onSettings = { showSettings = true },
                 onStartAll = manager::startAll,
@@ -157,7 +157,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
 private fun Header(
     compact: Boolean,
     deviceCount: Int,
-    runningCount: Int,
+    activeCount: Int,
     onProfiles: () -> Unit,
     onSettings: () -> Unit,
     onStartAll: () -> Unit,
@@ -182,7 +182,7 @@ private fun Header(
                 Icon(Icons.Default.PlayArrow, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text("Start all")
             }
         }
-        if (runningCount > 0) {
+        if (activeCount > 0) {
             Spacer(Modifier.width(6.dp))
             if (compact) IconButton(onClick = onStopAll) { Icon(Icons.Default.Stop, "Stop all") }
             else OutlinedButton(onClick = onStopAll, shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {

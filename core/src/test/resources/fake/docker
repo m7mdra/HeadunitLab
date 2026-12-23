@@ -1,0 +1,21 @@
+#!/bin/bash
+# Stand-in docker. Files next to this script:
+#   image            if present, the DHU image exists (created by `docker build`)
+#   delay-build      seconds `docker build` takes; build-pid holds its process id
+#   delay-run        seconds before `docker run` has created its container
+#   pipe             if present, the container's command pipe is ready
+#   container-NAME   a container that is running; `docker rm` deletes it, which ends its `docker run`
+#   docker-calls     log of every call
+#   docker-info      what `docker info` prints
+D="$(cd "$(dirname "$0")" && pwd)"
+echo "$*" >> "$D/docker-calls"
+case "$1" in
+  info) cat "$D/docker-info" 2>/dev/null || echo "Docker Desktop" ;;
+  image) [ -f "$D/image" ] ;;
+  build) echo $$ > "$D/build-pid"; echo "step 1"; [ -f "$D/delay-build" ] && sleep "$(cat "$D/delay-build")"; touch "$D/image" ;;
+  run) while [ $# -gt 0 ]; do [ "$1" = --name ] && name="$2"; shift; done
+       [ -f "$D/delay-run" ] && sleep "$(cat "$D/delay-run")"
+       touch "$D/container-$name"; while [ -f "$D/container-$name" ]; do sleep 0.05; done; exit 137 ;;
+  exec) if [ "$2" = -i ]; then cat >> "$D/dhu-input"; else [ -f "$D/pipe" ]; fi ;;
+  rm) shift 2; for name in "$@"; do rm -f "$D/container-$name"; done ;;
+esac

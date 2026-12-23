@@ -7,13 +7,13 @@ import com.headunitlab.store.StateStore
 import java.io.File
 import java.nio.file.Files
 
-/** Real engines driving the stand-in `adb` and DHU from `resources/fake`, which describe their settings files. */
+/** Real engines driving the stand-in `adb`, DHU and `docker` from `resources/fake`, which describe their settings files. */
 class FakeTools(vararg serials: String) : AutoCloseable {
     val dir: File = Files.createTempDirectory("hlab-fake").toFile()
     private val engines = mutableListOf<DeviceManager>()
 
     init {
-        for (name in listOf("adb", "dhu")) File(dir, name).apply {
+        for (name in listOf("adb", "dhu", "docker")) File(dir, name).apply {
             writeBytes(FakeTools::class.java.getResourceAsStream("/fake/$name")!!.readBytes())
             setExecutable(true)
         }
@@ -24,6 +24,8 @@ class FakeTools(vararg serials: String) : AutoCloseable {
     fun put(name: String, text: String = "") = File(dir, name).writeText(text)
     fun remove(name: String) { File(dir, name).delete() }
     fun lines(name: String): List<String> = File(dir, name).takeIf { it.exists() }?.readLines().orEmpty()
+
+    val dockerPath: String get() = File(dir, "docker").path
 
     fun engine(state: PersistedState = PersistedState()): DeviceManager {
         val settings = state.settings.copy(

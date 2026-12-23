@@ -37,7 +37,8 @@ Everything in the app is also available from the **`hlab`** command line, built 
   each device gets a Mirror button. scrcpy is started with the same adb as the app (`ADB` environment variable),
   and its path and arguments can be changed in Settings. The button only appears when the binary runs `--version` and reports scrcpy.
 - **Stop / cleanup**: kills DHU and removes the forwards the app created. This also happens when a device
-  disconnects and when the app quits.
+  disconnects and when the app quits. A start that is still in progress (including the first image build of the
+  embedded display) can be cancelled the same way.
 - **Session windows**: Start opens a controls window per device, docked to the left of its DHU window, so each
   head unit appears with its controls attached. The DHU window stays fully native (touch, rotary, smooth video).
   Moving or resizing the controls window moves DHU with it (*Keep together*: macOS via System Events, which needs

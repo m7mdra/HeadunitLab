@@ -1,15 +1,16 @@
 package com.headunitlab.container
 
 import com.headunitlab.adb.ProcessResult
+import com.headunitlab.adb.ProcessTimeoutException
+import com.headunitlab.adb.runToEnd
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import com.headunitlab.platform.Os
 import com.headunitlab.platform.currentOs
 import java.io.File
 import java.security.MessageDigest
-import java.util.concurrent.TimeUnit
 
 /**
  * Runs DHU inside a Linux container (docker/dhu) for the embedded display mode.
@@ -45,16 +46,12 @@ class ContainerRuntime(
     fun processBuilder(args: List<String>): ProcessBuilder =
         ProcessBuilder(listOf(dockerPath()) + args).apply { environment()["PATH"] = dockerEnvPath() }
 
-    private suspend fun docker(args: List<String>, timeoutMs: Long): ProcessResult = withContext(Dispatchers.IO) {
-        val p = processBuilder(args).start()
-        p.outputStream.close()
-        coroutineScope {
-            val out = async { p.inputStream.bufferedReader().readText() }
-            val err = async { p.errorStream.bufferedReader().readText() }
-            if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) { p.destroyForcibly(); ProcessResult(-1, "", "timed out") }
-            else ProcessResult(p.exitValue(), out.await(), err.await())
+    private suspend fun docker(args: List<String>, timeoutMs: Long): ProcessResult =
+        try {
+            processBuilder(args).runToEnd(timeoutMs)
+        } catch (_: ProcessTimeoutException) {
+            ProcessResult(-1, "", "timed out")
         }
-    }
 
     /** The image tag changes whenever the bundled Dockerfile/entrypoint change, so updates rebuild it. */
     val imageTag: String by lazy {
@@ -86,8 +83,12 @@ class ContainerRuntime(
         val p = processBuilder(listOf("build", "--platform", "linux/amd64", "-t", imageTag, dir.path))
             .redirectErrorStream(true).start()
         p.outputStream.close()
-        p.inputStream.bufferedReader().useLines { lines -> lines.forEach { onLog("[build] $it") } }
-        if (p.waitFor() != 0) throw IllegalStateException("Building the DHU image failed — see the log")
+        val code = coroutineScope {
+            launch(Dispatchers.IO) { p.inputStream.bufferedReader().useLines { lines -> lines.forEach { onLog("[build] $it") } } }
+            // Cancelling the start ends the build too.
+            try { runInterruptible(Dispatchers.IO) { p.waitFor() } } finally { p.destroy() }
+        }
+        if (code != 0) throw IllegalStateException("Building the DHU image failed — see the log")
     }
 
     data class RunSpec(

@@ -374,14 +374,14 @@ private fun Actions(
                 }
             }
             is SessionStatus.Starting -> {
+                if (!compact) Text(
+                    s.step, Modifier.widthIn(max = 220.dp), maxLines = 2,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 if (compact) {
-                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    }
-                } else Button(onClick = {}, enabled = false, shape = btnShape, modifier = Modifier.widthIn(min = 104.dp)) {
-                    CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
-                    Spacer(Modifier.width(8.dp)); Text(s.step)
-                }
+                    OutlinedIconButton(onClick = onStop, shape = btnShape) { Icon(Icons.Default.Close, "Cancel", Modifier.size(20.dp)) }
+                } else OutlinedButton(onClick = onStop, shape = btnShape, modifier = Modifier.widthIn(min = 104.dp)) { Text("Cancel") }
             }
             else -> {
                 if (compact) {

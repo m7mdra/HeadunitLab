@@ -233,7 +233,7 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
         is SessionStatus.Running -> ActionResult.ok(if (localPort != null) "Running on port $localPort (pid $pid)" else "Running over USB (pid $pid)")
         is SessionStatus.Failed -> ActionResult.fail(message)
         is SessionStatus.Starting -> ActionResult.ok("Starting ($step)")
-        SessionStatus.Idle -> ActionResult.fail("Not started")
+        SessionStatus.Idle -> ActionResult.fail("The start was cancelled")
     }
 
     private fun JsonObject.str(k: String): String? = (get(k) as? JsonPrimitive)?.contentOrNull
