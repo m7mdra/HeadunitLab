@@ -55,7 +55,7 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
 
     suspend fun handle(req: RpcRequest): JsonElement {
         val p = req.params
-        engine.ensureRefreshed()
+        if (req.method !in NO_DEVICES) engine.ensureRefreshed()
         return try {
             when (req.method) {
                 "status" -> status()
@@ -152,6 +152,11 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
         }
     }
 
+    private companion object {
+        /** Methods that work without the device list, so they don't wait for the first scan. */
+        val NO_DEVICES = setOf("help", "shutdown", "profiles", "micSamples", "pair", "connect", "disconnect", "discover")
+    }
+
     // ---------------------------------------------------------------- views
 
     private fun status(): JsonObject = buildJsonObject {
@@ -159,7 +164,7 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
         put("configError", engine.configProblem)
         put("mirrorAvailable", engine.mirrorAvailable.value)
         put("config", engine.store.file.absolutePath)
-        putJsonArray("devices") { engine.rows.value.forEach { add(row(it)) } }
+        putJsonArray("devices") { engine.currentRows().forEach { add(row(it)) } }
     }
 
     private fun row(r: DeviceRow): JsonObject = buildJsonObject {

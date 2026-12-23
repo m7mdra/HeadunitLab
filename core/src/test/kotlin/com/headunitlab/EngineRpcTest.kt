@@ -1,0 +1,83 @@
+package com.headunitlab
+
+import com.headunitlab.control.EngineRpc
+import com.headunitlab.control.RpcException
+import com.headunitlab.control.RpcRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class EngineRpcTest {
+    private val fake = FakeTools("A", "B")
+
+    @AfterTest fun close() = fake.close()
+
+    private suspend fun EngineRpc.call(method: String, vararg params: Pair<String, String>) =
+        handle(RpcRequest(method, JsonObject(params.associate { (k, v) -> k to JsonPrimitive(v) }))).jsonObject
+
+    private fun JsonObject.sessions() = this["devices"]!!.jsonArray.map { it.jsonObject["session"]!!.jsonObject["state"]!!.jsonPrimitive.content }
+
+    @Test
+    fun statusShowsAStartRightAway() = runBlocking<Unit> {
+        val rpc = EngineRpc(fake.engine()) {}
+        assertEquals("true", rpc.call("start", "target" to "A")["ok"]!!.jsonPrimitive.content)
+        assertEquals(listOf("running", "idle"), rpc.call("status").sessions())
+    }
+
+    @Test
+    fun theFirstCommandWaitsForTheFirstScan() = runBlocking<Unit> {
+        fake.put("delay-devices", "1")
+        val engine = fake.engine()
+        engine.startPolling() // as when hlab has just started the engine
+        Thread.sleep(200)
+        val rpc = EngineRpc(engine) {}
+        val both = List(2) { async { rpc.call("status").sessions().size } }
+        assertEquals(listOf(2, 2), both.map { it.await() })
+        assertEquals("true", rpc.call("start", "target" to "A")["ok"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun laterCommandsDoNotWaitForARunningScan() = runBlocking<Unit> {
+        val engine = fake.engine()
+        val rpc = EngineRpc(engine) {}
+        rpc.call("status")
+        fake.put("delay-shell", "2") // a phone that answers slowly
+        val scan = launch(Dispatchers.IO) { engine.refresh() }
+        waitUntil("scan running") { fake.lines("calls").count { "devices" in it } == 2 }
+        val began = System.nanoTime()
+        assertEquals(2, rpc.call("status").sessions().size)
+        val ms = (System.nanoTime() - began) / 1_000_000
+        assertTrue(ms < 1000 && scan.isActive, "status took $ms ms")
+        scan.join()
+    }
+
+    @Test
+    fun shutdownDoesNotWaitForAdb() = runBlocking<Unit> {
+        fake.put("delay-devices", "3")
+        var asked = false
+        val engine = fake.engine()
+        engine.startPolling()
+        val began = System.nanoTime()
+        EngineRpc(engine) { asked = true }.call("shutdown")
+        assertTrue(asked && System.nanoTime() - began < 1_000_000_000)
+    }
+
+    @Test
+    fun aFailingAdbIsReportedOnceTheScanIsOver() = runBlocking<Unit> {
+        fake.remove("adb")
+        val rpc = EngineRpc(fake.engine()) {}
+        assertTrue("adb unavailable" in rpc.call("status")["adbError"]!!.jsonPrimitive.content)
+        assertFailsWith<RpcException> { rpc.call("start", "target" to "A") }
+    }
+}
