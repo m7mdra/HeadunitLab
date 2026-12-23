@@ -7,6 +7,7 @@ import com.headunitlab.dhu.DhuArgs
 import com.headunitlab.model.HeadunitProfile
 import com.headunitlab.model.PersistedState
 import com.headunitlab.store.StateStore
+import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,10 +63,24 @@ class ScrcpyDetectionTest {
     }
 
     @Test
-    fun rejectsNonScrcpyExecutable() {
+    fun rejectsNonScrcpyExecutable() = runBlocking<Unit> {
         val launcher = com.headunitlab.mirror.MirrorLauncher(mirrorPath = { "/bin/true" }, adbPath = { "adb" })
         kotlin.test.assertFalse(launcher.isAvailable())
         kotlin.test.assertFalse(com.headunitlab.mirror.MirrorLauncher(mirrorPath = { null }, adbPath = { "adb" }).isAvailable())
+    }
+
+    @Test
+    fun aProgramThatHangsDoesNotHoldUpTheDeviceList() = runBlocking<Unit> {
+        FakeTools("A").use { fake ->
+            fake.put("hangs", "#!/bin/sh\nsleep 60\n")
+            val hangs = java.io.File(fake.dir, "hangs").apply { setExecutable(true) }
+            val engine = fake.engine(PersistedState(settings = com.headunitlab.model.AppSettings(mirrorPath = hangs.path)))
+            val began = System.nanoTime()
+            repeat(3) { engine.refresh() }
+            kotlin.test.assertTrue(System.nanoTime() - began < 3_000_000_000, "scans took ${(System.nanoTime() - began) / 1_000_000} ms")
+            assertEquals(1, engine.currentRows().size)
+            kotlin.test.assertFalse(engine.setMirror("A", true).ok) // gives up after its time limit
+        }
     }
 }
 

@@ -41,8 +41,9 @@ class ContainerDhu(
 
     private fun remove() {
         runCatching {
-            runtime.processBuilder(listOf("rm", "-f", name)).redirectErrorStream(true).start()
-                .also { it.inputStream.readAllBytes() }.waitFor(20, TimeUnit.SECONDS)
+            val rm = runtime.processBuilder(listOf("rm", "-f", name))
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
+            if (!rm.waitFor(20, TimeUnit.SECONDS)) rm.destroyForcibly()
         }
     }
 }
