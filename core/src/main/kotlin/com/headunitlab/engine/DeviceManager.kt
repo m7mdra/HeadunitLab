@@ -64,6 +64,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -837,29 +840,50 @@ class DeviceManager(
         return send(serial, "mic play ${file.absolutePath}")
     }
 
-    /** Saves a DHU screenshot and returns its path once written. */
+    /** Saves a DHU screenshot and returns its path once it is complete. An older file at [path] is only replaced then. */
     suspend fun screenshot(serial: String, path: String? = null): ActionResult {
         val target = File(path ?: File(dataDir, "screenshots/${safeName(rowTitle(serial))}-${timestamp()}.png").path).absoluteFile
-        target.parentFile.mkdirs()
-        (runningDhu(serial) as? ContainerDhu)?.let { box ->
-            // Embedded: DHU writes inside the container; copy the file out.
-            val inside = "/tmp/hl-shot-${System.nanoTime()}.png"
-            val r = send(serial, "screenshot $inside")
+        val fresh = "hl-shot-${System.nanoTime()}.png"
+        // Embedded: DHU writes inside the container and the file is copied out.
+        val box = runningDhu(serial) as? ContainerDhu
+        val shot = File(target.parentFile, fresh)
+        return try {
+            if (target.isDirectory) return ActionResult.fail("${target.path} is a folder. Name a file for the screenshot")
+            // Java 17 refuses to "create" a folder that exists as a link, such as /tmp on macOS.
+            if (!target.parentFile.isDirectory) Files.createDirectories(target.parentFile.toPath())
+            val r = send(serial, "screenshot ${if (box != null) "/tmp/$fresh" else shot.path}")
             if (!r.ok) return r
-            val copied = withTimeoutOrNull(8_000) {
-                while (!containers.copyOut(box.name, inside, target)) delay(300)
+            val written = withTimeoutOrNull(if (box != null) 8_000 else 5_000) {
+                awaitComplete(shot) { if (box != null) containers.copyOut(box.name, "/tmp/$fresh", shot) }
                 true
             } ?: false
-            if (copied) return ActionResult.ok(target.path)
-            // DHU explains in its log, e.g. "Don't have video focus - nothing to screenshot." (no phone projecting).
-            val reason = logs.value[serial].orEmpty().takeLast(10).lastOrNull { "[E]:" in it }?.substringAfter("[E]:")?.trim()
-            return ActionResult.fail(reason?.let { "DHU: $it" } ?: "DHU didn't write the screenshot")
+            if (!written) return ActionResult.fail(screenshotProblem(serial))
+            Files.move(shot.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            ActionResult.ok(target.path)
+        } catch (e: IOException) {
+            ActionResult.fail("Couldn't save the screenshot to ${target.path}: ${e.message}")
+        } finally {
+            shot.delete()
         }
-        val r = send(serial, "screenshot ${target.path}")
-        if (!r.ok) return r
-        val written = withTimeoutOrNull(5_000) { while (!target.exists()) delay(200); true } ?: false
-        return if (written) ActionResult.ok(target.path) else ActionResult.fail("DHU didn't write ${target.path}")
     }
+
+    /** DHU creates the file first and fills it afterwards: wait until it has content that no longer grows. */
+    private suspend fun awaitComplete(file: File, update: suspend () -> Unit) {
+        var size = -1L
+        var unchanged = 0
+        while (unchanged < 3) {
+            delay(200)
+            update()
+            val now = file.length()
+            unchanged = if (now > 0 && now == size) unchanged + 1 else 0
+            size = now
+        }
+    }
+
+    /** DHU explains in its log, e.g. "Don't have video focus - nothing to screenshot." (no phone projecting). */
+    private fun screenshotProblem(serial: String): String =
+        logs.value[serial].orEmpty().takeLast(10).lastOrNull { "[E]:" in it }?.substringAfter("[E]:")?.trim()?.let { "DHU: $it" }
+            ?: "DHU didn't write the screenshot"
 
     fun screenshotAsync(serial: String) {
         scope.launch { screenshot(serial).also { notify(serial, if (it.ok) "Screenshot saved: ${it.message}" else it.message) } }
