@@ -26,6 +26,9 @@ subprojects {
             // Tests must never touch the developer's own app data.
             val home = layout.buildDirectory.dir("test-home").get().asFile
             systemProperty("user.home", home.path)
+            // Without a screen: on macOS the test process would otherwise become an app and take the focus.
+            systemProperty("java.awt.headless", "true")
+            environment("JAVA_TOOL_OPTIONS", "-Duser.home=${home.path} -Djava.awt.headless=true") // for engines that a test starts
             environment("XDG_CONFIG_HOME", "$home/.config")
             environment("APPDATA", "$home/AppData")
         }

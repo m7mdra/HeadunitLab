@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import com.headunitlab.control.ControlClient
 import com.headunitlab.control.ControlFile
 import com.headunitlab.control.EngineHost
 import com.headunitlab.engine.DeviceManager
@@ -37,21 +36,23 @@ fun main(args: Array<String>) {
         return
     }
 
-    // One engine per user. A headless engine (e.g. started by `hlab`) hands over to the GUI;
-    // its DHU sessions stop and can be started again from the window.
-    ControlFile.live()?.let { other ->
-        if (other.mode == "gui") {
-            System.err.println("Headunit Lab is already running (pid ${other.pid}).")
+    // One engine per user.
+    val lock = EngineHost.lockForApp() ?: run {
+        ControlFile.live()?.takeIf { it.mode == "gui" }?.let {
+            System.err.println("Headunit Lab is already running (pid ${it.pid}).")
             exitProcess(0)
         }
-        runCatching { ControlClient(other).call("shutdown") }
-        val deadline = System.currentTimeMillis() + 10_000
-        while (ControlFile.live() != null && System.currentTimeMillis() < deadline) Thread.sleep(200)
+        val message = "Another Headunit Lab engine is running and doesn't stop. Run \"hlab engine stop\" or end its process, then open the app again."
+        System.err.println(message)
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            javax.swing.JOptionPane.showMessageDialog(null, message, "Headunit Lab", javax.swing.JOptionPane.ERROR_MESSAGE)
+        }
+        exitProcess(1)
     }
 
     System.setProperty("apple.awt.application.appearance", "system")
 
-    val host = EngineHost(DeviceManager(store = StateStore.resolve(args)), mode = "gui").start()
+    val host = EngineHost(DeviceManager(store = StateStore.resolve(args)), mode = "gui", lock = lock).start()
     // Also clean up on Cmd+Q / SIGTERM, not only on window close.
     Runtime.getRuntime().addShutdownHook(Thread { runCatching { host.stop() } })
 

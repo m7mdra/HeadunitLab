@@ -14,6 +14,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.net.http.HttpTimeoutException
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
@@ -66,9 +67,12 @@ object ControlFile {
     fun read(target: File = file()): ControlInfo? =
         runCatching { ControlJson.decodeFromString(ControlInfo.serializer(), target.readText()) }.getOrNull()
 
-    /** The control info of a live engine, or null if none is running (stale files are ignored). */
+    /**
+     * The control info of a live engine, or null if none is running. A file left behind by a crash is ignored,
+     * also when another process has its pid or port by now.
+     */
     fun live(target: File = file()): ControlInfo? =
-        read(target)?.takeIf { info -> ProcessHandle.of(info.pid).map { it.isAlive }.orElse(false) }
+        read(target)?.takeIf { info -> ProcessHandle.of(info.pid).map { it.isAlive }.orElse(false) && ControlClient(info).isEngine() }
 
     fun deleteIfOwned(pid: Long, target: File = file()) {
         if (read(target)?.pid == pid) target.delete()
@@ -87,12 +91,13 @@ class ControlServer(
 
     fun start(port: Int = 0): ControlServer {
         val s = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), port), 16)
-        s.executor = Executors.newFixedThreadPool(4) { r -> Thread(r, "hlab-control").apply { isDaemon = true } }
+        // No fixed number of threads: a start can take minutes and must not keep other requests waiting.
+        s.executor = Executors.newCachedThreadPool { r -> Thread(r, "hlab-control").apply { isDaemon = true } }
         s.createContext("/rpc") { ex ->
             val response: Pair<Int, RpcResponse> = try {
                 when {
                     ex.requestMethod != "POST" -> 405 to RpcResponse(false, error = "POST only")
-                    ex.requestHeaders.getFirst(ControlFile.TOKEN_HEADER) != token -> 401 to RpcResponse(false, error = "bad token")
+                    ex.requestHeaders.getFirst(ControlFile.TOKEN_HEADER) != token -> 401 to RpcResponse(false, error = BAD_TOKEN)
                     else -> {
                         val req = ControlJson.decodeFromString(RpcRequest.serializer(), ex.requestBody.readBytes().decodeToString())
                         200 to RpcResponse(true, result = runBlocking { handler(req) })
@@ -119,8 +124,19 @@ class ControlServer(
     }
 }
 
+private const val BAD_TOKEN = "bad token"
+
 class ControlClient(private val info: ControlInfo) {
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build()
+
+    /** Whether the engine described by [info] answers. One that is too busy to answer in time counts as there. */
+    fun isEngine(): Boolean = try {
+        call("ping", timeout = Duration.ofSeconds(2)).error != BAD_TOKEN
+    } catch (_: HttpTimeoutException) {
+        true
+    } catch (_: Exception) {
+        false
+    }
 
     fun call(method: String, params: JsonObject = JsonObject(emptyMap()), timeout: Duration = Duration.ofMinutes(6)): RpcResponse {
         val body = ControlJson.encodeToString(RpcRequest.serializer(), RpcRequest(method, params))
