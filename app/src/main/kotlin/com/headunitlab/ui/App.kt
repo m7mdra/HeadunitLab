@@ -129,6 +129,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
             profiles = profiles,
             onSave = manager::upsertProfile,
             onDelete = manager::deleteProfile,
+            devicesUsing = { manager.state.value.devicesUsing(it) },
             previewCommand = manager::previewCommand,
             onDismiss = { showProfiles = false },
         )
