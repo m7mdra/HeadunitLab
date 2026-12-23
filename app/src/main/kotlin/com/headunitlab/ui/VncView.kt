@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -13,6 +14,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
@@ -25,6 +27,7 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -33,12 +36,17 @@ import com.headunitlab.vnc.RfbClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferInt
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+/** One finished framebuffer update. Compared by identity, so each update counts as a new one. */
+private class Frame(val client: RfbClient)
 
 /**
  * Shows an embedded DHU's screen (VNC) and forwards mouse, wheel and keyboard input to it.
@@ -46,42 +54,48 @@ import kotlin.math.roundToInt
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun VncView(endpoint: VncEndpoint, modifier: Modifier = Modifier) {
+fun VncView(
+    endpoint: VncEndpoint,
+    modifier: Modifier = Modifier,
+    /** How long to keep trying to connect before showing an error with a Retry button. */
+    giveUpAfter: Duration = 30.seconds,
+    /** Connects a new client or throws. Blocks, so it runs off the UI thread. */
+    connect: (RfbClient) -> Unit = { it.connect() },
+) {
     var client by remember(endpoint) { mutableStateOf<RfbClient?>(null) }
     var image by remember(endpoint) { mutableStateOf<ImageBitmap?>(null) }
     var problem by remember(endpoint) { mutableStateOf<String?>(null) }
-    val frames = remember(endpoint) { MutableStateFlow(0L) }
+    var retries by remember(endpoint) { mutableStateOf(0) }
+    val frames = remember(endpoint) { MutableStateFlow<Frame?>(null) }
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     val focus = remember { FocusRequester() }
 
     // Connect (the container's VNC server may need a moment), reconnecting if the stream drops.
-    LaunchedEffect(endpoint) {
-        while (isActive) {
-            val c = withContext(Dispatchers.IO) {
-                var attempt: RfbClient? = null
-                repeat(60) {
-                    attempt = runCatching {
-                        RfbClient(endpoint.host, endpoint.port, endpoint.password, onFrame = { frames.value++ }).connect()
-                    }.getOrNull()
-                    if (attempt != null) return@withContext attempt
-                    delay(500)
+    LaunchedEffect(endpoint, retries) {
+        problem = null
+        var giveUp = TimeSource.Monotonic.markNow() + giveUpAfter
+        while (giveUp.hasNotPassedNow()) {
+            val c = RfbClient(endpoint.host, endpoint.port, endpoint.password, onFrame = { frames.value = Frame(it) })
+            try {
+                if (withContext(Dispatchers.IO) { runCatching { connect(c) }.isSuccess }) {
+                    client = c
+                    while (c.isOpen) delay(300)
+                    giveUp = TimeSource.Monotonic.markNow() + giveUpAfter
                 }
-                attempt
+            } finally {
+                client = null
+                c.close()
             }
-            if (c == null) { problem = "Can't reach the DHU container's screen"; return@LaunchedEffect }
-            problem = null
-            client = c
-            while (isActive && c.isOpen) delay(300)
-            client = null
+            delay(500)
         }
+        problem = "Can't reach the DHU container's screen"
     }
-    DisposableEffect(endpoint) { onDispose { client?.close() } }
 
     // Turn framebuffer updates into images, at most as fast as we can draw them.
     LaunchedEffect(endpoint) {
-        frames.collect { // StateFlow: already conflated, intermediate frames are skipped
-            val c = client ?: return@collect
-            image = withContext(Dispatchers.Default) { snapshot(c) }
+        frames.collect { frame -> // StateFlow: already conflated, intermediate frames are skipped
+            // The frame brings its own client: the first one can arrive before `client` is set.
+            if (frame != null) image = withContext(Dispatchers.Default) { snapshot(frame.client) }
         }
     }
 
@@ -103,12 +117,23 @@ fun VncView(endpoint: VncEndpoint, modifier: Modifier = Modifier) {
     }
 
     val pressedKeys = remember { mutableMapOf<Key, Int>() }
+    /** The key-up of a held key goes wherever the focus went, so DHU gets it from here. */
+    fun releaseKeys() {
+        pressedKeys.values.forEach { client?.key(it, false) }
+        pressedKeys.clear()
+    }
+    // The view keeps its focus while another window is in front, so onFocusChanged alone doesn't cover this.
+    val window = LocalWindowInfo.current
+    LaunchedEffect(endpoint, window) {
+        snapshotFlow { window.isWindowFocused }.collect { focused -> if (!focused) releaseKeys() }
+    }
 
     Box(
         modifier
             .background(Color.Black)
             .onSizeChanged { viewSize = it }
             .focusRequester(focus)
+            .onFocusChanged { if (!it.isFocused) releaseKeys() }
             .focusable()
             .onPointerEvent(PointerEventType.Press) { focus.requestFocus(); sendPointer(fb, it.changes.first().position, it.buttons.mask(), ::toFb) }
             .onPointerEvent(PointerEventType.Release) { sendPointer(fb, it.changes.first().position, it.buttons.mask(), ::toFb) }
@@ -149,6 +174,10 @@ fun VncView(endpoint: VncEndpoint, modifier: Modifier = Modifier) {
                 if (problem == null) CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
                 Spacer(Modifier.height(10.dp))
                 Text(problem ?: "Connecting to the head unit…", color = Color.White.copy(alpha = 0.8f), style = MaterialTheme.typography.bodyMedium)
+                if (problem != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { retries++; focus.requestFocus() }, shape = MaterialTheme.shapes.small) { Text("Retry") }
+                }
             }
         }
     }
