@@ -1015,8 +1015,20 @@ class DeviceManager(
     }
 
     private fun mutate(transform: (PersistedState) -> PersistedState) {
-        val next = persisted.updateAndGet(transform)
-        scope.launch(Dispatchers.IO) { runCatching { store.save(next) } }
+        persisted.update(transform)
+        scope.launch(Dispatchers.IO) { saveLatest() }
+    }
+
+    private val saveLock = Any()
+    private var savedState = persisted.value
+
+    /** Writes the current state unless it is already on disk. One writer at a time, so an older state never wins. */
+    private fun saveLatest() = synchronized(saveLock) {
+        val state = persisted.value
+        if (state === savedState) return@synchronized
+        runCatching { store.save(state) }
+            .onSuccess { savedState = state }
+            .onFailure { notify(GLOBAL_LOG, "Couldn't save the configuration to ${store.file.path}: ${it.message ?: it::class.simpleName}") }
     }
 
     // ================================================================ lifecycle
@@ -1028,6 +1040,7 @@ class DeviceManager(
         val serials = sessionsLock.withLock { active.keys.toList() }
         serials.forEach { stop(it, reason = null, byUser = false) }
         mirrorProcesses.keys.toList().forEach(::stopMirror)
+        saveLatest()
         scope.cancel()
     }
 
@@ -1086,14 +1099,6 @@ class DeviceManager(
         fun stripAnsi(s: String) = s.replace(ANSI, "")
         const val COMPANION_WIDTH = 380
         const val COMPANION_MIN_HEIGHT = 640
-    }
-}
-
-private fun <T> MutableStateFlow<T>.updateAndGet(f: (T) -> T): T {
-    while (true) {
-        val prev = value
-        val next = f(prev)
-        if (compareAndSet(prev, next)) return next
     }
 }
 

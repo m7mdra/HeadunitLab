@@ -21,6 +21,13 @@ subprojects {
             sourceCompatibility = JavaVersion.VERSION_17
             targetCompatibility = JavaVersion.VERSION_17
         }
-        tasks.withType<Test>().configureEach { useJUnitPlatform() }
+        tasks.withType<Test>().configureEach {
+            useJUnitPlatform()
+            // Tests must never touch the developer's own app data.
+            val home = layout.buildDirectory.dir("test-home").get().asFile
+            systemProperty("user.home", home.path)
+            environment("XDG_CONFIG_HOME", "$home/.config")
+            environment("APPDATA", "$home/AppData")
+        }
     }
 }

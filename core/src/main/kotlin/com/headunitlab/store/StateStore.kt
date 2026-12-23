@@ -5,6 +5,10 @@ import com.headunitlab.platform.Os
 import com.headunitlab.platform.currentOs
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
 
 /**
  * Persists settings, profiles and device→profile assignments as JSON.
@@ -36,13 +40,21 @@ class StateStore(val file: File = defaultFile(), val source: Source = Source.DEF
     /** Reads a config file without making it the active one. */
     fun read(source: File): PersistedState = json.decodeFromString(source.readText())
 
+    /** Replaces [target] in one step, so a reader or a crash never sees a missing or half-written file. */
     private fun write(target: File, state: PersistedState) {
-        target.absoluteFile.parentFile.mkdirs()
-        val tmp = File(target.absoluteFile.parentFile, target.name + ".tmp")
-        tmp.writeText(json.encodeToString(PersistedState.serializer(), state))
-        if (!tmp.renameTo(target)) {
-            target.delete()
-            tmp.renameTo(target)
+        // Follow a symlink, so a linked config (e.g. in a dotfiles repo) stays linked.
+        val real = if (target.exists()) target.canonicalFile else target.absoluteFile
+        real.parentFile.mkdirs()
+        val tmp = File(real.parentFile, "${real.name}.${UUID.randomUUID()}.tmp")
+        try {
+            tmp.writeText(json.encodeToString(PersistedState.serializer(), state))
+            try {
+                Files.move(tmp.toPath(), real.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(tmp.toPath(), real.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            tmp.delete()
         }
     }
 
