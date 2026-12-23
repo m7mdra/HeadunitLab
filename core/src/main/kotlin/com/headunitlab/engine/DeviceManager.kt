@@ -1,18 +1,15 @@
 package com.headunitlab.engine
 
-import com.headunitlab.adb.AdbClient
 import com.headunitlab.adb.AdbParser
 import com.headunitlab.adb.LogcatStream
 import com.headunitlab.adb.MdnsService
 import com.headunitlab.adb.WirelessParser
 import com.headunitlab.dhu.DhuIni
-import com.headunitlab.dhu.DhuLauncher
 import com.headunitlab.dhu.HeadUnit
 import com.headunitlab.container.ContainerDhu
 import com.headunitlab.container.ContainerRuntime
 import com.headunitlab.model.DisplayMode
 import com.headunitlab.model.VncEndpoint
-import com.headunitlab.mirror.MirrorLauncher
 import com.headunitlab.model.AdbDevice
 import com.headunitlab.model.AppSettings
 import com.headunitlab.model.DeviceRow
@@ -79,6 +76,9 @@ class TargetException(message: String) : Exception(message)
 class DeviceManager(
     val store: StateStore = StateStore(),
     private val portAllocator: PortAllocator = PortAllocator(),
+    /** Generated DHU configs, screenshots and the container build folder go here. */
+    private val dataDir: File = StateStore.appDataDir(),
+    tools: (DeviceManager) -> EngineTools = { EngineTools.installed(it, dataDir) },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -181,14 +181,11 @@ class DeviceManager(
             }
         }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
-    private val adb = AdbClient(adbPath = ::resolvedAdbPath)
-    val launcher = DhuLauncher(
-        dhuPath = ::resolvedDhuPath,
-        generatedConfigDir = File(StateStore.appDataDir(), "generated"),
-    )
-    private val mirrorLauncher = MirrorLauncher(mirrorPath = ::resolvedMirrorPath, adbPath = ::resolvedAdbPath)
-    /** DHU in a Linux container, for profiles with the embedded display. */
-    val containers = ContainerRuntime(dockerPathSetting = { settings.value.dockerPath }, workDir = StateStore.appDataDir())
+    private val external = tools(this)
+    private val adb = external.adb
+    private val launcher = external.launcher
+    private val mirrorLauncher = external.mirror
+    private val containers = external.containers
 
     private class ActiveSession(
         val device: AdbDevice,
@@ -763,7 +760,7 @@ class DeviceManager(
 
     /** Saves a DHU screenshot and returns its path once written. */
     suspend fun screenshot(serial: String, path: String? = null): ActionResult {
-        val target = File(path ?: File(StateStore.appDataDir(), "screenshots/${safeName(rowTitle(serial))}-${timestamp()}.png").path).absoluteFile
+        val target = File(path ?: File(dataDir, "screenshots/${safeName(rowTitle(serial))}-${timestamp()}.png").path).absoluteFile
         target.parentFile.mkdirs()
         (runningDhu(serial) as? ContainerDhu)?.let { box ->
             // Embedded: DHU writes inside the container; copy the file out.

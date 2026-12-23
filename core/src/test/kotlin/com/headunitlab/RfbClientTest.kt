@@ -17,10 +17,10 @@ import kotlin.test.assertTrue
 class VncAuthTest {
     @Test
     fun knownVncAuthVector() {
-        // DES of an all-zero challenge with password "password" (bits of each key byte reversed, per RFB).
+        // DES-ECB of an all-zero challenge; the key is "password" with the bits of each byte reversed, per RFB.
+        // Expected value from OpenSSL: enc -des-ecb -nopad -K 0e86ceceeef64e26
         val r = RfbClient.vncAuthResponse("password", ByteArray(16))
-        assertEquals(16, r.size)
-        assertEquals(r.copyOfRange(0, 8).toList(), r.copyOfRange(8, 16).toList()) // ECB: equal blocks
+        assertEquals("ff97502e9422f089".repeat(2), r.joinToString("") { "%02x".format(it) })
     }
 }
 

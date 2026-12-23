@@ -1,0 +1,35 @@
+#!/bin/bash
+# Stand-in adb. Its state and settings are files next to this script:
+#   devices       serials, one per line (optionally followed by a state)
+#   forwards      what `adb forward --list` prints
+#   server-off    if present, no head unit server is listening
+#   delay-NAME    seconds to wait in: devices, shell, forward, geo
+#   logcat        lines `adb logcat` prints before it ends
+#   calls         log of every call
+D="$(cd "$(dirname "$0")" && pwd)"
+echo "$*" >> "$D/calls"
+pause() { [ -f "$D/delay-$1" ] && sleep "$(cat "$D/delay-$1")"; }
+locked() { until mkdir "$D/lock" 2>/dev/null; do sleep 0.01; done; "$@"; local code=$?; rmdir "$D/lock"; return $code; }
+remove() { grep -v " $1 " "$D/forwards" > "$D/forwards.new"; mv "$D/forwards.new" "$D/forwards"; }
+add() { # like adb: without --no-rebind an existing host port silently moves to this device
+  if [ "$1" = keep ] && grep -q " $2 " "$D/forwards"; then echo "adb: error: cannot rebind existing socket" >&2; return 1; fi
+  remove "$2"; echo "$serial $2 $3" >> "$D/forwards"
+}
+touch "$D/forwards"
+serial=""; if [ "$1" = -s ]; then serial="$2"; shift 2; fi
+case "$1 $2" in
+  "devices -l")
+    pause devices; echo "List of devices attached"
+    while read -r name state; do echo "$name ${state:-device} product:p model:Model_$name device:d transport_id:1"; done < "$D/devices" ;;
+  "forward --list") cat "$D/forwards" ;;
+  "forward --remove") locked remove "$3" ;;
+  "forward --no-rebind") pause forward; locked add keep "$3" "$4" ;;
+  "forward tcp:"*) pause forward; locked add move "$2" "$3" ;;
+  "shell cat /proc/net/tcp"*)
+    pause shell; echo "sl local_address rem_address st"
+    [ -f "$D/server-off" ] || echo "0: 00000000:149D 00000000:0000 0A x"
+    echo "1: 0100007F:13AD 00000000:0000 0A x" ;;
+  "emu geo") pause geo; echo OK ;;
+  "logcat -v") cat "$D/logcat" 2>/dev/null ;;
+  "shell pidof"*) echo 4242 ;;
+esac
