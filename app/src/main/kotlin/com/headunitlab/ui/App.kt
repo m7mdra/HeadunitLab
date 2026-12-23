@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.headunitlab.engine.DeviceManager
+import com.headunitlab.engine.LogBuffer
 import com.headunitlab.model.SessionStatus
 import com.headunitlab.ui.theme.HeadunitTheme
 
@@ -114,7 +115,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
                 tabs = if (hasLogcat) listOf("DHU", "Logcat") else emptyList(),
                 selectedTab = if (showLogcat) 1 else 0,
                 onTab = { logTab = it },
-                lines = logs[logKey].orEmpty(),
+                log = logs[logKey] ?: LogBuffer(),
                 expanded = logExpanded,
                 onToggle = { logExpanded = !logExpanded },
                 onClear = { manager.clearLog(logKey) },

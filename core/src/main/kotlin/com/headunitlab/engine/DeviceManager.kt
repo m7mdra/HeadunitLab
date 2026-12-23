@@ -160,9 +160,9 @@ class DeviceManager(
     private val _adbError = MutableStateFlow<String?>(null)
     val adbError: StateFlow<String?> = _adbError.asStateFlow()
 
-    private val _logs = MutableStateFlow<Map<String, List<String>>>(emptyMap())
+    private val _logs = MutableStateFlow<Map<String, LogBuffer>>(emptyMap())
     /** Keyed by serial (DHU/app log), [logcatKey] (filtered logcat) and [GLOBAL_LOG]. */
-    val logs: StateFlow<Map<String, List<String>>> = _logs.asStateFlow()
+    val logs: StateFlow<Map<String, LogBuffer>> = _logs.asStateFlow()
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 32)
     /** One-shot user-facing messages (snackbar). */
@@ -882,7 +882,7 @@ class DeviceManager(
 
     /** DHU explains in its log, e.g. "Don't have video focus - nothing to screenshot." (no phone projecting). */
     private fun screenshotProblem(serial: String): String =
-        logs.value[serial].orEmpty().takeLast(10).lastOrNull { "[E]:" in it }?.substringAfter("[E]:")?.trim()?.let { "DHU: $it" }
+        logs.value[serial]?.lines.orEmpty().takeLast(10).lastOrNull { "[E]:" in it }?.substringAfter("[E]:")?.trim()?.let { "DHU: $it" }
             ?: "DHU didn't write the screenshot"
 
     fun screenshotAsync(serial: String) {
@@ -1022,6 +1022,7 @@ class DeviceManager(
             packages = { (listOf(AppSettings.AA_PACKAGE) + settings.value.logcatPackages).distinct() },
             shell = { cmd -> adb.shell(serial, cmd) },
             onLine = { line -> appendRaw(logcatKey(serial), line) },
+            onNote = { log(logcatKey(serial), it) },
         )
         stream.start(scope)
         logcats[serial] = stream
@@ -1188,14 +1189,9 @@ class DeviceManager(
 
     fun log(key: String, line: String) = appendRaw(key, "${LocalTime.now().format(timeFmt)}  $line")
 
-    private fun appendRaw(key: String, line: String) {
-        _logs.update { m ->
-            val list = (m[key] ?: emptyList()) + line
-            m + (key to if (list.size > MAX_LOG_LINES) list.takeLast(MAX_LOG_LINES) else list)
-        }
-    }
+    private fun appendRaw(key: String, line: String) = _logs.update { it + (key to ((it[key] ?: LogBuffer()) + line)) }
 
-    fun clearLog(key: String) = _logs.update { it - key }
+    fun clearLog(key: String) = _logs.update { m -> m[key]?.let { m + (key to it.cleared()) } ?: m }
 
     private fun <T> StateFlow<PersistedState>.mapState(f: (PersistedState) -> T): StateFlow<T> =
         MutableStateFlow(f(value)).also { out -> scope.launch { collect { out.value = f(it) } } }
@@ -1209,7 +1205,6 @@ class DeviceManager(
         const val SERVER_HINT =
             "Android Auto opened. On the device: ⋮ menu → \"Start head unit server\" " +
                 "(if the menu item is missing, enable developer mode: tap Version 10×)."
-        const val MAX_LOG_LINES = 2000
         private const val FIRST_VNC_PORT = 5901
         private const val MAX_REFUSED_PORTS = 10
         val SPEED_FACTORS = 0.1..50.0

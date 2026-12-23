@@ -15,6 +15,7 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.rememberWindowState
 import com.headunitlab.engine.DeviceManager
+import com.headunitlab.engine.LogBuffer
 import com.headunitlab.model.DeviceRow
 import com.headunitlab.model.SessionLayout
 import com.headunitlab.model.SessionStatus
@@ -158,7 +159,7 @@ private fun SessionPanel(row: DeviceRow, engine: DeviceManager, modifier: Modifi
             tabs = if (hasLogcat) listOf("DHU", "Logcat") else emptyList(),
             selectedTab = if (showLogcat) 1 else 0,
             onTab = { logTab = it },
-            lines = logs[if (showLogcat) DeviceManager.logcatKey(serial) else serial].orEmpty(),
+            log = logs[if (showLogcat) DeviceManager.logcatKey(serial) else serial] ?: LogBuffer(),
             expanded = logOpen,
             onToggle = { logOpen = !logOpen },
             onClear = { engine.clearLog(if (showLogcat) DeviceManager.logcatKey(serial) else serial) },
