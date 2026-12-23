@@ -32,6 +32,7 @@ import com.headunitlab.route.playRoute
 import com.headunitlab.store.StateStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,6 +56,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -869,31 +871,37 @@ class DeviceManager(
      * phone's own GPS too (`emu geo fix`), so apps using either source move together.
      */
     suspend fun startRoute(serial: String, gpxPath: String, speedFactor: Double = 1.0, loop: Boolean = false, defaultSpeedKmh: Double = 50.0): ActionResult {
+        if (speedFactor !in SPEED_FACTORS) return ActionResult.fail("The speed factor must be between ${SPEED_FACTORS.start} and ${SPEED_FACTORS.endInclusive}")
         runningDhu(serial) ?: return ActionResult.fail("Start DHU for ${rowTitle(serial)} first")
         val plan = runCatching { RoutePlan.build(Gpx.parse(File(gpxPath).readText()), defaultSpeedKmh) }
             .getOrElse { return ActionResult.fail("Couldn't read route: ${it.message}") }
-        stopRoute(serial)
         val name = File(gpxPath).nameWithoutExtension
         val emulator = devices.value.firstOrNull { it.serial == serial }?.isEmulator == true
         val missing = setOf("location", "speed") - enabledSensors(serial)
-        val job = scope.launch {
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val me = currentCoroutineContext().job
             runCatching {
                 playRoute(
                     plan, speedFactor, loop,
                     send = { cmd -> runningDhu(serial)?.send(cmd) ?: throw IllegalStateException("DHU stopped") },
                     onProgress = { fix ->
                         if (emulator) runCatching { adb.emulatorGeoFix(serial, RouteCommands.emulatorGeoFix(fix)) }
-                        routeProgress.update {
-                            it + (serial to RouteProgress(name, fix.fraction, fix.speedMps * 3.6, fix.elapsedSec.toLong(), plan.durationSec.toLong()))
+                        synchronized(routeJobs) {
+                            // A route that was stopped or replaced during the call above has nothing to report anymore.
+                            if (routeJobs[serial] === me) routeProgress.update {
+                                it + (serial to RouteProgress(name, fix.fraction, fix.speedMps * 3.6, fix.elapsedSec.toLong(), plan.durationSec.toLong()))
+                            }
                         }
                     },
                 )
             }.onFailure { if (it !is CancellationException) log(serial, "Route stopped: ${it.message}") }
-            routeProgress.update { it - serial }
-            routeJobs.remove(serial)
-            log(serial, "Route \"$name\" finished")
+            if (endRoute(serial, me)) log(serial, "Route \"$name\" finished")
         }
-        routeJobs[serial] = job
+        synchronized(routeJobs) {
+            stopRoute(serial)
+            routeJobs[serial] = job
+        }
+        job.start()
         log(serial, "Route \"$name\": ${plan.points.size} points, ${plan.durationSec.toLong()} s at ×$speedFactor${if (emulator) " (also moving emulator GPS)" else ""}")
         return ActionResult.ok(
             "Playing \"$name\" (${plan.points.size} points, ${(plan.durationSec / speedFactor).toLong()} s)",
@@ -902,10 +910,14 @@ class DeviceManager(
     }
 
     fun stopRoute(serial: String): Boolean {
-        val job = routeJobs.remove(serial) ?: return false
+        val job = synchronized(routeJobs) { routeJobs[serial]?.also { endRoute(serial, it) } } ?: return false
         job.cancel()
-        routeProgress.update { it - serial }
         return true
+    }
+
+    /** Clears [job]'s entry and progress, unless another route has taken its place. */
+    private fun endRoute(serial: String, job: Job): Boolean = synchronized(routeJobs) {
+        routeJobs.remove(serial, job).also { mine -> if (mine) routeProgress.update { it - serial } }
     }
 
     fun startRouteAsync(serial: String, gpxPath: String, speedFactor: Double, loop: Boolean) {
@@ -1171,6 +1183,7 @@ class DeviceManager(
         const val MAX_LOG_LINES = 2000
         private const val FIRST_VNC_PORT = 5901
         private const val MAX_REFUSED_PORTS = 10
+        val SPEED_FACTORS = 0.1..50.0
         /** The .wav files shipped in DHU's voice folder. */
         val VOICE_SAMPLES = listOf(
             "navhome", "navwork", "navsoh", "navgoogle", "exitnav", "howlong", "showtraffic", "showalternateroute", "pause", "nextturn",

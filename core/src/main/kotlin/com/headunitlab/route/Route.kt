@@ -126,6 +126,7 @@ class RoutePlan private constructor(
                 val mps = (defaultSpeedKmh / 3.6).coerceAtLeast(0.1)
                 for (i in 1 until points.size) times[i] = times[i - 1] + Geo.distanceM(points[i - 1], points[i]) / mps
             }
+            require(times.last() > 0) { "All points of the route are at the same place" }
             return RoutePlan(points, times)
         }
     }
@@ -162,17 +163,17 @@ suspend fun playRoute(
     send: suspend (String) -> Unit,
     onProgress: suspend (RouteFix) -> Unit = {},
 ) {
-    val factor = speedFactor.coerceIn(0.1, 50.0)
     do {
         val start = System.nanoTime()
         while (coroutineContext.isActive) {
-            val t = (System.nanoTime() - start) / 1e9 * factor
+            val t = (System.nanoTime() - start) / 1e9 * speedFactor
             val fix = plan.fixAt(t)
             RouteCommands.forFix(fix).forEach { send(it) }
             onProgress(fix)
             if (t >= plan.durationSec) break
             delay(tickMs)
         }
+        if (loop) delay(tickMs)
     } while (loop && coroutineContext.isActive)
 }
 
