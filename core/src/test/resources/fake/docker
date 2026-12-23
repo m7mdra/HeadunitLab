@@ -6,6 +6,7 @@
 #   pipe             if present, the container's command pipe is ready
 #   screenshot       what `docker cp` copies out of the container
 #   container-NAME   a container that is running; `docker rm` deletes it, which ends its `docker run`
+#   vnc-password     the password `docker run` got through its environment
 #   docker-calls     log of every call
 #   docker-info      what `docker info` prints
 D="$(cd "$(dirname "$0")" && pwd)"
@@ -14,7 +15,8 @@ case "$1" in
   info) cat "$D/docker-info" 2>/dev/null || echo "Docker Desktop" ;;
   image) [ -f "$D/image" ] ;;
   build) echo $$ > "$D/build-pid"; echo "step 1"; [ -f "$D/delay-build" ] && sleep "$(cat "$D/delay-build")"; touch "$D/image" ;;
-  run) while [ $# -gt 0 ]; do [ "$1" = --name ] && name="$2"; shift; done
+  run) echo "$VNC_PASSWORD" > "$D/vnc-password"
+       while [ $# -gt 0 ]; do [ "$1" = --name ] && name="$2"; shift; done
        [ -f "$D/delay-run" ] && sleep "$(cat "$D/delay-run")"
        touch "$D/container-$name"; while [ -f "$D/container-$name" ]; do sleep 0.05; done; exit 137 ;;
   exec) if [ "$2" = -i ]; then cat >> "$D/dhu-input"; else [ -f "$D/pipe" ]; fi ;;

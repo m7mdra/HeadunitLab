@@ -108,13 +108,14 @@ class ContainerRuntime(
             "run", "--rm", "-t", "--name", spec.name, "--platform", "linux/amd64",
             "--label", LABEL,
             "--add-host=host.docker.internal:host-gateway",
-            "-e", "ADB_PORT=${spec.hostAdbPort}", "-e", "VNC_PASSWORD=${spec.vncPassword}",
+            "-e", "ADB_PORT=${spec.hostAdbPort}", "-e", "VNC_PASSWORD", // its value comes from the environment: arguments show up in the process list
             "-p", "127.0.0.1:${spec.vncPort}:5900",
         )
         spec.mounts.forEach { (host, inside) -> cmd += listOf("-v", "${host.absolutePath}:$inside:ro") }
         cmd += imageTag
         cmd += spec.dhuArgs
-        return processBuilder(cmd).redirectErrorStream(true).start().also { it.outputStream.close() }
+        return processBuilder(cmd).apply { environment()["VNC_PASSWORD"] = spec.vncPassword }
+            .redirectErrorStream(true).start().also { it.outputStream.close() }
     }
 
     /** Long-lived writer into the container's DHU command pipe. */

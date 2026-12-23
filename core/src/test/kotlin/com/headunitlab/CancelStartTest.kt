@@ -140,6 +140,8 @@ class CancelStartTest {
         engine.refresh()
         val running = assertIs<SessionStatus.Running>(engine.startSession("A"))
         assertEquals(5901, running.vnc?.port)
+        assertEquals(listOf(running.vnc?.password), fake.lines("vnc-password"))
+        assertFalse(fake.lines("docker-calls").any { running.vnc!!.password in it }, "the password is in docker's arguments")
         assertTrue(engine.send("A", "night").ok)
         waitUntil("command arrived") { fake.lines("dhu-input") == listOf("night") }
         engine.stopSession("A")
