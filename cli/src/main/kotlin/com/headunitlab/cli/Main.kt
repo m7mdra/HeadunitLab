@@ -1,8 +1,10 @@
 package com.headunitlab.cli
 
 import com.github.ajalt.clikt.core.CliktCommand
+import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
+import com.github.ajalt.clikt.core.UsageError
 import com.github.ajalt.clikt.core.findOrSetObject
 import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.core.requireObject
@@ -24,6 +26,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.File
 
@@ -38,15 +41,20 @@ abstract class EngineCommand(name: String, private val helpText: String) : Clikt
 
     /** Calls [method] and prints the result (human or JSON). Exits 1 if anything failed. */
     protected fun call(method: String, params: JsonObject = JsonObject(emptyMap()), render: (JsonObject) -> Unit = Output::results) {
+        val obj = request(method, params)
+        if (g.json) println(Output.pretty(obj)) else render(obj)
+        if ((obj["ok"] as? JsonPrimitive)?.content == "false") throw ProgramResult(1)
+    }
+
+    /** Calls [method] and returns its result. Prints the error and exits 1 if the engine refuses. */
+    protected fun request(method: String, params: JsonObject): JsonObject {
         val res = g.engine.call(method, params)
         if (!res.ok) {
             if (g.json) println(ControlJson.encodeToString(JsonElement.serializer(), buildJsonObject { put("ok", false); put("error", res.error) }))
             else System.err.println("error: ${res.error}")
             throw ProgramResult(1)
         }
-        val obj = res.result as? JsonObject ?: JsonObject(emptyMap())
-        if (g.json) println(Output.pretty(obj)) else render(obj)
-        if ((obj["ok"] as? JsonPrimitive)?.content == "false") throw ProgramResult(1)
+        return res.result as? JsonObject ?: JsonObject(emptyMap())
     }
 
     protected fun send(target: String, command: String) =
@@ -130,6 +138,7 @@ class Fuel : EngineCommand("fuel", "Set fuel level % and optionally range (needs
     override fun run() = send(target, listOfNotNull(DhuCommands.fuel(percent), rangeKm?.let(DhuCommands::range)).joinToString("; "))
 }
 class Location : EngineCommand("location", "Set car location (needs the location sensor)") {
+    override val treatUnknownOptionsAsArgs = true // -33.8 is a latitude, not an option
     val target by argument(); val lat by argument().double(); val lon by argument().double()
     override fun run() = send(target, DhuCommands.location(lat, lon))
 }
@@ -142,7 +151,7 @@ class Mic : EngineCommand("mic", "Play a voice command sample (name like navhome
     val list by option("--list").flag()
     override fun run() {
         if (list || target == null) return call("micSamples", render = Output.list("samples"))
-        call("mic", params("target" to target, "sample" to (sample ?: error("sample required"))))
+        call("mic", params("target" to target, "sample" to (sample ?: throw UsageError("Name a sample or a .wav file. hlab mic --list shows the samples"))))
     }
 }
 class Screenshot : EngineCommand("screenshot", "Save a DHU screenshot (prints the path)") {
@@ -188,18 +197,19 @@ class Logs : EngineCommand("logs", "Print a device's DHU/app log (or --logcat), 
     val tail by option("--tail", "-n").int().default(100)
     val follow by option("--follow", "-f").flag()
     override fun run() {
-        val p = params("target" to (target ?: "app"), "source" to if (logcat) "logcat" else "dhu", "tail" to tail)
-        if (!follow) return call("logs", p, Output.list("lines"))
-        var last: List<String> = emptyList()
+        val log = arrayOf("target" to (target ?: "app"), "source" to if (logcat) "logcat" else "dhu")
+        if (!follow) return call("logs", params(*log, "tail" to tail), Output.list("lines"))
+        var res = request("logs", params(*log, "tail" to tail))
         while (true) {
-            val res = g.engine.call("logs", params("target" to (target ?: "app"), "source" to if (logcat) "logcat" else "dhu", "tail" to 2000))
-            val lines = Output.strings(res.result as? JsonObject, "lines")
-            val start = if (last.isEmpty()) (lines.size - tail).coerceAtLeast(0) else Output.newSince(last, lines)
-            lines.drop(start).forEach(::println)
-            last = lines
-            Thread.sleep(1000)
+            Output.strings(res, "lines").forEach(::println)
+            val next = (res["next"] as? JsonPrimitive)?.longOrNull
+                ?: throw CliktError("The running engine is an older version. Restart it to use --follow.")
+            Thread.sleep(FOLLOW_MS)
+            res = request("logs", params(*log, "after" to next))
         }
     }
+
+    private companion object { const val FOLLOW_MS = 1000L }
 }
 
 // ==================================================================== wireless adb
@@ -241,7 +251,9 @@ class AutoStart : EngineCommand("autostart", "Start DHU automatically when TARGE
 class Rpc : EngineCommand("rpc", "Raw API call: hlab rpc METHOD ['{\"json\":\"params\"}']. hlab rpc help lists methods") {
     val method by argument(); val json by argument().optional()
     override fun run() {
-        val p = json?.let { ControlJson.parseToJsonElement(it) as? JsonObject ?: error("params must be a JSON object") }
+        val p = json?.let {
+            runCatching { ControlJson.parseToJsonElement(it) }.getOrNull() as? JsonObject ?: throw UsageError("PARAMS must be a JSON object, e.g. '{\"target\":\"all\"}'")
+        }
         call(method, p ?: JsonObject(emptyMap())) { println(Output.pretty(it)) }
     }
 }

@@ -17,6 +17,7 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -41,7 +42,7 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
         "openAndroidAuto" to "target — open Android Auto settings on the phone",
         "install" to "target, apk — adb install -r -d",
         "logcat" to "target, on — stream filtered logcat into the engine log",
-        "logs" to "target|\"app\", [source=dhu|logcat], [tail=100]",
+        "logs" to "target|\"app\", [source=dhu|logcat], [tail=100] or [after=N] — the last lines, or those added after a previous answer's \"next\"",
         "pair" to "address, code — adb pair (Android 11+ wireless debugging)",
         "connect" to "address — adb connect",
         "disconnect" to "address — adb disconnect",
@@ -71,8 +72,12 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
                     else results(serials.associateWith { s -> engine.startSession(s).toResult() })
                 }
                 "stop" -> {
-                    val serials = if (p.str("target").equals("all", true)) engine.stopAllAndWait() else targets(p).filter { engine.stopSession(it) }
-                    results(serials.associateWith { ActionResult.ok("Stopped") })
+                    if (p.str("target").equals("all", true)) {
+                        val stopped = engine.stopAllAndWait()
+                        val answer = results(stopped.associateWith { ActionResult.ok("Stopped") })
+                        // Scripts still find an (empty) list of results.
+                        if (stopped.isEmpty()) JsonObject(answer + ("message" to JsonPrimitive("Nothing is running"))) else answer
+                    } else results(targets(p).associateWith { ActionResult.ok(if (engine.stopSession(it)) "Stopped" else "Not running") })
                 }
                 "send" -> {
                     val cmd = p.req("command")
@@ -138,7 +143,7 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
                     results(targets(p, onlyUsable = false).associateWith { engine.assignProfile(it, profile.id); ActionResult.ok("Profile \"${profile.name}\"") })
                 }
                 "alias" -> {
-                    val s = engine.resolveTargets(p.req("target"), onlyUsable = false).single()
+                    val s = engine.resolveTarget(p.req("target"), onlyUsable = false)
                     val alias = p.str("alias")
                     engine.setAlias(s, alias)
                     results(mapOf(s to ActionResult.ok(if (alias.isNullOrBlank()) "Alias cleared" else "Alias \"$alias\"")))
@@ -206,12 +211,14 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
     private fun logs(p: JsonObject): JsonObject {
         val target = p.str("target") ?: "app"
         val key = if (target == "app") DeviceManager.GLOBAL_LOG else {
-            val s = engine.resolveTargets(target, onlyUsable = false).single()
+            val s = engine.resolveTarget(target, onlyUsable = false)
             if (p.str("source") == "logcat") DeviceManager.logcatKey(s) else s
         }
-        val tail = (p.int("tail") ?: 100).coerceIn(1, LogBuffer.MAX_LINES)
+        val log = engine.logs.value[key] ?: LogBuffer()
+        val lines = p.long("after")?.let(log::since) ?: log.lines.takeLast((p.int("tail") ?: 100).coerceIn(1, LogBuffer.MAX_LINES))
         return buildJsonObject {
-            putJsonArray("lines") { engine.logs.value[key]?.lines.orEmpty().takeLast(tail).forEach { add(JsonPrimitive(it)) } }
+            putJsonArray("lines") { lines.forEach { add(JsonPrimitive(it)) } }
+            put("next", log.total)
         }
     }
 
@@ -249,4 +256,5 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
     private fun JsonObject.bool(k: String): Boolean? = get(k)?.jsonPrimitive?.let { it.booleanOrNull ?: it.contentOrNull?.toBooleanStrictOrNull() }
     private fun JsonObject.double(k: String): Double? = get(k)?.jsonPrimitive?.doubleOrNull
     private fun JsonObject.int(k: String): Int? = get(k)?.jsonPrimitive?.intOrNull
+    private fun JsonObject.long(k: String): Long? = get(k)?.jsonPrimitive?.longOrNull
 }

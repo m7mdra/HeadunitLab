@@ -24,7 +24,11 @@ import kotlin.test.assertEquals
 class HlabTest {
     private val requests = mutableListOf<RpcRequest>()
     private var reply: (RpcRequest) -> JsonElement = { result("A", true, "done") }
-    private val server = ControlServer("t") { synchronized(requests) { requests += it }; reply(it) }
+    private val server = ControlServer("t") {
+        if (it.method == "ping") return@ControlServer buildJsonObject {}
+        synchronized(requests) { requests += it }
+        reply(it)
+    }
 
     private fun result(serial: String, ok: Boolean, message: String) = buildJsonObject {
         put("ok", ok)
@@ -72,6 +76,36 @@ class HlabTest {
     fun convertsSpeedAndGear() {
         hlab("speed", "A", "50"); assertEquals("speed 13.89", param("command"))
         hlab("gear", "A", "d"); assertEquals("gear 100", param("command"))
+    }
+
+    @Test
+    fun acceptsNegativeCoordinates() {
+        assertEquals(0, hlab("location", "A", "-33.8", "-70.65").first)
+        assertEquals("location -33.800000 -70.650000", param("command"))
+        assertEquals(1, hlab("location", "A", "--what", "1").first)
+    }
+
+    @Test
+    fun wrongUseIsExplainedWithoutAStackTrace() {
+        for (args in listOf(listOf("mic", "A"), listOf("rpc", "status", "{bad"), listOf("rpc", "status", "[1]"))) {
+            val (code, out) = hlab(*args.toTypedArray())
+            assertEquals(1, code, "$args")
+            assertEquals(false, "Exception" in out, out)
+        }
+        assertEquals(0, requests.size)
+    }
+
+    @Test
+    fun followPrintsEveryNewLineOnceAndStopsOnAnError() {
+        val answers = ArrayDeque(listOf(listOf("a", "b") to 2, listOf("a", "a") to 4, emptyList<String>() to 4))
+        reply = {
+            val (lines, next) = answers.removeFirstOrNull() ?: throw RpcException("No device matches \"A\"")
+            buildJsonObject { put("lines", buildJsonArray { lines.forEach { add(JsonPrimitive(it)) } }); put("next", next) }
+        }
+        val (code, out) = hlab("logs", "A", "-f", "-n", "2")
+        assertEquals(1, code)
+        assertEquals(listOf("a", "b", "a", "a", "error: No device matches \"A\""), out.lines())
+        assertEquals(listOf(null, "2", "4", "4"), requests.map { it.params["after"]?.jsonPrimitive?.content })
     }
 
     @Test
