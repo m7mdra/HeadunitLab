@@ -3,15 +3,22 @@ package com.headunitlab
 import com.headunitlab.vnc.RfbClient
 import com.headunitlab.vnc.RfbException
 import org.junit.jupiter.api.Assumptions.assumeTrue
+import org.junit.jupiter.api.assertTimeoutPreemptively
+import java.io.DataOutputStream
 import java.io.File
+import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.nio.file.Files
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class VncAuthTest {
@@ -21,6 +28,54 @@ class VncAuthTest {
         // Expected value from OpenSSL: enc -des-ecb -nopad -K 0e86ceceeef64e26
         val r = RfbClient.vncAuthResponse("password", ByteArray(16))
         assertEquals("ff97502e9422f089".repeat(2), r.joinToString("") { "%02x".format(it) })
+    }
+}
+
+/** Servers that stop part-way, played by the test on a plain socket. */
+class RfbClientHandshakeTest {
+    private val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+    private val client = RfbClient("127.0.0.1", server.localPort, null)
+
+    @AfterTest fun stop() { client.close(); server.close() }
+
+    /** Reads until the client hangs up; throws when it hasn't after 2 s. */
+    private fun Socket.awaitEnd() { soTimeout = 2000; while (getInputStream().read() >= 0) Unit }
+
+    @Test
+    fun failedHandshakeClosesTheSocket() {
+        var failure: Throwable? = null
+        val attempt = Thread { failure = runCatching { client.connect() }.exceptionOrNull() }.apply { start() }
+        server.accept().use { socket ->
+            // No security types, then the reason with its length.
+            socket.getOutputStream().write("RFB 003.008\n".toByteArray() + byteArrayOf(0, 0, 0, 0, 4) + "busy".toByteArray())
+            attempt.join(5000)
+            assertEquals("busy", failure?.message)
+            socket.awaitEnd()
+        }
+        assertFalse(client.isOpen)
+    }
+
+    @Test
+    fun silentServerTimesOutAndClosesTheSocket() {
+        assertTimeoutPreemptively(Duration.ofSeconds(5)) {
+            assertFailsWith<SocketTimeoutException> { client.connect(timeoutMs = 200) }
+        }
+        server.accept().use { it.awaitEnd() }
+        assertFalse(client.isOpen)
+    }
+
+    @Test
+    fun stillScreenOutlastsTheHandshakeTimeout() {
+        val attempt = Thread { client.connect(timeoutMs = 200) }.apply { start() }
+        server.accept().use { socket ->
+            DataOutputStream(socket.getOutputStream()).run {
+                write("RFB 003.008\n".toByteArray()); write(byteArrayOf(1, 1)); writeInt(0) // no security, accepted
+                writeShort(8); writeShort(8); write(ByteArray(16)); writeInt(0) // 8x8, unnamed
+            }
+            attempt.join(5000)
+            Thread.sleep(500)
+            assertTrue(client.isOpen)
+        }
     }
 }
 

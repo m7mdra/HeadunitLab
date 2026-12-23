@@ -32,21 +32,28 @@ class RfbClient(
     /** ARGB pixels, row-major. Replaced (not resized in place) when the desktop size changes. */
     @Volatile var pixels = IntArray(0); private set
 
-    private lateinit var socket: Socket
+    private val socket = Socket()
     private lateinit var input: DataInputStream
     private lateinit var output: DataOutputStream
     @Volatile private var closed = false
 
-    /** Connects and performs the handshake; then reads updates on a background thread. */
+    /**
+     * Connects and performs the handshake; then reads updates on a background thread. Call it once per client.
+     * Throws, with the socket closed, when a step fails or the server is silent for [timeoutMs].
+     */
     fun connect(timeoutMs: Int = 5000): RfbClient {
-        // Not inside Socket().apply { }: there `port`/`host` would resolve to the socket's own (unconnected) values.
-        val address = InetSocketAddress(host, port)
-        socket = Socket()
-        socket.tcpNoDelay = true
-        socket.connect(address, timeoutMs)
-        input = DataInputStream(socket.getInputStream().buffered(1 shl 16))
-        output = DataOutputStream(socket.getOutputStream().buffered())
-        handshake()
+        try {
+            socket.tcpNoDelay = true
+            socket.connect(InetSocketAddress(host, port), timeoutMs)
+            socket.soTimeout = timeoutMs
+            input = DataInputStream(socket.getInputStream().buffered(1 shl 16))
+            output = DataOutputStream(socket.getOutputStream().buffered())
+            handshake()
+            socket.soTimeout = 0 // a still screen sends nothing for as long as it stays still
+        } catch (e: Throwable) {
+            close()
+            throw e
+        }
         thread(name = "rfb-$port", isDaemon = true) { readLoop() }
         requestUpdate(incremental = false)
         return this
