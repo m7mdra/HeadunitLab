@@ -154,7 +154,7 @@ class Screenshot : EngineCommand("screenshot", "Save a DHU screenshot (prints th
 
 class Route : EngineCommand("route", "Play a GPX route: car location + speed via DHU, and emulator GPS too") {
     val target by argument(); val gpx by argument()
-    val speedFactor by option("--speed-factor", "-x", help = "Playback speed multiplier").double().default(1.0)
+    val speedFactor by option("--speed-factor", "-x", help = "Playback speed multiplier, 0.1 to 50").double().default(1.0)
     val loop by option("--loop").flag()
     val kmh by option("--kmh", help = "Speed used when the GPX has no timestamps").double().default(50.0)
     override fun run() = call("route", params(
