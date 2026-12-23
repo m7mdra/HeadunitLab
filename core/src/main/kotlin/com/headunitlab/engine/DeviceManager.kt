@@ -3,6 +3,7 @@ package com.headunitlab.engine
 import com.headunitlab.adb.AdbParser
 import com.headunitlab.adb.LogcatStream
 import com.headunitlab.adb.MdnsService
+import com.headunitlab.adb.PortTakenException
 import com.headunitlab.adb.WirelessParser
 import com.headunitlab.dhu.DhuIni
 import com.headunitlab.dhu.HeadUnit
@@ -507,7 +508,7 @@ class DeviceManager(
             return running
         } catch (e: Exception) {
             _layouts.update { it - serial }
-            session?.let { cleanupForward(it) }
+            session?.let { releasePorts(it) }
             return fail(serial, e.message ?: e::class.simpleName.orEmpty())
         } finally {
             sessionsLock.withLock { busy -= serial }
@@ -532,8 +533,7 @@ class DeviceManager(
         }
         args += listOf("-c", "/config/profile.ini")
 
-        val reservedVnc = sessionsLock.withLock { active.values.mapNotNull { it.vncPort }.toSet() }
-        val vncPort = portAllocator.allocate(5901, reservedVnc)
+        val vncPort = holdPort(FIRST_VNC_PORT)
         session.vncPort = vncPort
         val rnd = java.security.SecureRandom()
         val password = (1..8).map { "abcdefghjkmnpqrstuvwxyz23456789"[rnd.nextInt(31)] }.joinToString("")
@@ -626,21 +626,34 @@ class DeviceManager(
         }
     }
 
+    /** Host ports held by sessions that are running or still starting. */
+    private val heldPorts = mutableSetOf<Int>()
+
+    private fun holdPort(preferred: Int, inUse: Set<Int> = emptySet()): Int = synchronized(heldPorts) {
+        portAllocator.allocate(preferred, heldPorts + inUse).also { heldPorts += it }
+    }
+
     private suspend fun setUpForward(device: AdbDevice, profile: HeadunitProfile, slot: Int): ActiveSession {
         val mode = if (device.isEmulator) profile.forwardMode else ForwardMode.ADB_FORWARD
-        val reservedBySessions = sessionsLock.withLock { active.values.mapNotNull { it.localPort }.toSet() }
-
         if (mode == ForwardMode.ADB_FORWARD) {
             // Reuse a forward that already points at this device's head unit server.
             adb.existingForwards(device.serial, profile.remotePort)
-                .firstOrNull { it !in reservedBySessions }
+                .firstOrNull { synchronized(heldPorts) { heldPorts.add(it) } }
                 ?.let { return ActiveSession(device, it, mode, ownsForward = false, profile = profile, slot = slot) }
         }
 
-        val reserved = reservedBySessions + adb.allForwardedHostPorts()
-        val port = portAllocator.allocate(profile.preferredLocalPort, reserved)
-        adb.forward(device, port, profile.remotePort, mode)
-        return ActiveSession(device, port, mode, ownsForward = true, profile = profile, slot = slot)
+        val refused = mutableSetOf<Int>()
+        while (true) {
+            val port = holdPort(profile.preferredLocalPort, adb.allForwardedHostPorts() + refused)
+            try {
+                adb.forward(device, port, profile.remotePort, mode)
+                return ActiveSession(device, port, mode, ownsForward = true, profile = profile, slot = slot)
+            } catch (e: Exception) {
+                synchronized(heldPorts) { heldPorts -= port }
+                if (e !is PortTakenException || refused.size >= MAX_REFUSED_PORTS) throw e
+                refused += port
+            }
+        }
     }
 
     private suspend fun onDhuExit(serial: String, session: ActiveSession, code: Int) {
@@ -650,7 +663,7 @@ class DeviceManager(
         if (!isCurrent) return
         _layouts.update { it - serial }
         stopRoute(serial)
-        cleanupForward(session)
+        releasePorts(session)
         log(serial, "DHU exited with code $code")
         if (session.stoppedByUser || code == 0) setSession(serial, SessionStatus.Idle)
         else {
@@ -672,15 +685,18 @@ class DeviceManager(
         _layouts.update { it - serial }
         stopRoute(serial)
         session.dhu?.stop()
-        cleanupForward(session)
+        releasePorts(session)
         setSession(serial, if (reason == null) SessionStatus.Idle else SessionStatus.Failed(reason))
         log(serial, "Stopped${reason?.let { " ($it)" } ?: ""}")
         return true
     }
 
-    private suspend fun cleanupForward(session: ActiveSession) {
-        if (!session.ownsForward || session.localPort == null) return
-        runCatching { adb.removeForward(session.device, session.localPort, session.forwardMode) }
+    /** Removes the session's forward (if we made it) and frees its host ports. */
+    private suspend fun releasePorts(session: ActiveSession) {
+        if (session.ownsForward && session.localPort != null) {
+            runCatching { adb.removeForward(session.device, session.localPort, session.forwardMode) }
+        }
+        synchronized(heldPorts) { heldPorts -= listOfNotNull(session.localPort, session.vncPort).toSet() }
     }
 
     fun focus(serial: String) {
@@ -1097,6 +1113,8 @@ class DeviceManager(
             "Android Auto opened. On the device: ⋮ menu → \"Start head unit server\" " +
                 "(if the menu item is missing, enable developer mode: tap Version 10×)."
         const val MAX_LOG_LINES = 2000
+        private const val FIRST_VNC_PORT = 5901
+        private const val MAX_REFUSED_PORTS = 10
         /** The .wav files shipped in DHU's voice folder. */
         val VOICE_SAMPLES = listOf(
             "navhome", "navwork", "navsoh", "navgoogle", "exitnav", "howlong", "showtraffic", "showalternateroute", "pause", "nextturn",

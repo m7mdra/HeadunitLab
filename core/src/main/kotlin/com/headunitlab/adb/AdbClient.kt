@@ -3,7 +3,10 @@ package com.headunitlab.adb
 import com.headunitlab.model.AdbDevice
 import com.headunitlab.model.ForwardMode
 
-class AdbException(message: String) : Exception(message)
+open class AdbException(message: String) : Exception(message)
+
+/** The host port of a forward is already used by another forward or program. */
+class PortTakenException(message: String) : AdbException(message)
 
 /** Thin wrapper around the `adb` binary. All calls target a device explicitly with `-s`. */
 class AdbClient(
@@ -49,7 +52,13 @@ class AdbClient(
                     throw AdbException("emu redir failed: ${r.combined}")
                 }
             }
-            else -> adbOrThrow("-s", device.serial, "forward", "tcp:$localPort", "tcp:$remotePort")
+            else -> {
+                // Without --no-rebind adb silently takes the port away from the device that has it.
+                val r = adb("-s", device.serial, "forward", "--no-rebind", "tcp:$localPort", "tcp:$remotePort")
+                if (r.ok) return
+                val message = r.combined.ifBlank { "adb forward failed (${r.exitCode})" }
+                throw if ("cannot rebind" in message || "cannot bind" in message) PortTakenException(message) else AdbException(message)
+            }
         }
     }
 
