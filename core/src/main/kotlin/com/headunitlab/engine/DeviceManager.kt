@@ -592,7 +592,7 @@ class DeviceManager(
         containers.remove(name)
 
         log(serial, "Container $name: DHU via host tcp:$hostPort, screen on VNC 127.0.0.1:$vncPort")
-        val process = containers.run(ContainerRuntime.RunSpec(name, hostPort, vncPort, password, mounts, args))
+        val process = containers.run(ContainerRuntime.RunSpec(name, hostPort, vncPort, password, mounts, args, containers.needsHostNetwork()))
         scope.launch(Dispatchers.IO) {
             runCatching {
                 process.inputStream.bufferedReader().useLines { lines ->
