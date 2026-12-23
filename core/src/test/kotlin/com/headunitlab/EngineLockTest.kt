@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonObject
 import java.io.File
 import java.net.ServerSocket
 import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.concurrent.thread
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -32,6 +33,15 @@ class EngineLockTest {
         assertNull(EngineLock.acquire(dir = dir))
         thread { Thread.sleep(300); first.close() }
         assertNotNull(EngineLock.acquire(waitMs = 5_000, dir = dir), "free after the first engine ended").close()
+    }
+
+    @Test
+    fun theControlFileIsTheOwnersAlone() {
+        control.writeText("left by an earlier engine") // readable by others
+        write(port = 1)
+        assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(control.toPath())))
+        assertEquals("t", ControlFile.read(control)?.token)
+        assertEquals(listOf("control.json"), dir.list()!!.toList())
     }
 
     @Test

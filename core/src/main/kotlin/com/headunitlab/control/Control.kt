@@ -16,6 +16,7 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
 import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 import java.time.Duration
@@ -58,10 +59,18 @@ object ControlFile {
 
     fun file(dir: File = StateStore.appDataDir()): File = File(dir, "control.json")
 
+    /** The file is the owner's alone from the moment it exists, and is never seen half written. */
     fun write(info: ControlInfo, target: File = file()) {
         target.parentFile.mkdirs()
-        target.writeText(ControlJson.encodeToString(ControlInfo.serializer(), info))
-        runCatching { Files.setPosixFilePermissions(target.toPath(), PosixFilePermissions.fromString("rw-------")) }
+        val tmp = File(target.parentFile, "${target.name}.${info.pid}.tmp").toPath()
+        Files.deleteIfExists(tmp)
+        try {
+            Files.createFile(tmp, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+        } catch (_: UnsupportedOperationException) {
+            Files.createFile(tmp) // Windows: the app data folder already belongs to the user alone
+        }
+        Files.writeString(tmp, ControlJson.encodeToString(ControlInfo.serializer(), info))
+        Files.move(tmp, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
     }
 
     fun read(target: File = file()): ControlInfo? =
