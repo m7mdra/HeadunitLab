@@ -44,7 +44,7 @@ class CancelStartTest {
     }
 
     @Test
-    fun stopDuringTheServerCheckCancelsTheStart() = runBlocking {
+    fun stopDuringTheServerCheckCancelsTheStart() = runBlocking<Unit> {
         fake.put("delay-shell", "1")
         val engine = fake.engine()
         val start = engine.startInBackground()
@@ -61,7 +61,7 @@ class CancelStartTest {
     }
 
     @Test
-    fun stopDuringTheForwardLeavesNoForward() = runBlocking {
+    fun stopDuringTheForwardLeavesNoForward() = runBlocking<Unit> {
         fake.put("delay-forward", "0.4")
         val engine = fake.engine()
         val start = engine.startInBackground()
@@ -73,7 +73,7 @@ class CancelStartTest {
     }
 
     @Test
-    fun aDisconnectDuringAStartEndsIt() = runBlocking {
+    fun aDisconnectDuringAStartEndsIt() = runBlocking<Unit> {
         fake.put("delay-shell", "1")
         val engine = fake.engine()
         val start = engine.startInBackground()
@@ -85,7 +85,7 @@ class CancelStartTest {
     }
 
     @Test
-    fun shutdownDuringAStartLeavesNothingRunning() = runBlocking {
+    fun shutdownDuringAStartLeavesNothingRunning() = runBlocking<Unit> {
         fake.put("delay-forward", "0.4")
         val engine = fake.engine()
         val start = engine.startInBackground()
@@ -98,7 +98,7 @@ class CancelStartTest {
     }
 
     @Test
-    fun stopEndsTheImageBuild() = runBlocking {
+    fun stopEndsTheImageBuild() = runBlocking<Unit> {
         fake.put("delay-build", "30")
         val engine = fake.engine(embedded)
         val start = engine.startInBackground()
@@ -111,7 +111,7 @@ class CancelStartTest {
     }
 
     @Test
-    fun stopRemovesAContainerThatIsStillComingUp() = runBlocking {
+    fun stopRemovesAContainerThatIsStillComingUp() = runBlocking<Unit> {
         fake.put("image")
         val engine = fake.engine(embedded)
         val start = engine.startInBackground()
@@ -122,7 +122,7 @@ class CancelStartTest {
     }
 
     @Test
-    fun stopRemovesAContainerCreatedJustAfterwards() = runBlocking {
+    fun stopRemovesAContainerCreatedJustAfterwards() = runBlocking<Unit> {
         fake.put("image")
         fake.put("delay-run", "0.7")
         val engine = fake.engine(embedded)
@@ -134,7 +134,7 @@ class CancelStartTest {
     }
 
     @Test
-    fun anEmbeddedSessionRunsAndStops() = runBlocking {
+    fun anEmbeddedSessionRunsAndStops() = runBlocking<Unit> {
         fake.put("pipe")
         val engine = fake.engine(embedded)
         engine.refresh()
@@ -147,7 +147,7 @@ class CancelStartTest {
     }
 
     @Test
-    fun aDhuThatExitsAtOnceIsNeverShownAsRunning() = runBlocking {
+    fun aDhuThatExitsAtOnceIsNeverShownAsRunning() = runBlocking<Unit> {
         fake.put("dhu-exit", "0 3")
         val engine = fake.engine()
         engine.refresh()

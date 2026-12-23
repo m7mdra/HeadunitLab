@@ -63,7 +63,8 @@ Everything in the app is also available from the **`hlab`** command line, built 
 - **GPX routes**: plays a track in real time (or ×5 / ×20): car `location` + `speed` through DHU every second
   and, on emulators, the phone's own GPS as well (`adb emu geo fix`), so apps reading either source move together.
 - **Auto-start**: per device, DHU starts when the device connects and the server is up, and restarts after a crash
-  (3 tries per minute). A manual Stop is respected until you start it again or reconnect.
+  (3 tries in a minute, then it gives up until you start it yourself or reconnect the device). A manual Stop is
+  respected until you start it again or reconnect.
 - **Start all / Stop all**, **window tiling** (each DHU gets its own position unless the profile sets one) and
   **device names** (aliases, also usable as CLI targets).
 - **Wireless debugging**: discover (mDNS), pair with a code and connect (Android 11+), from the Wi-Fi button or `hlab`.

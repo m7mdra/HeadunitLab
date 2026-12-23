@@ -223,7 +223,7 @@ class DeviceManager(
 
     /** Devices the user stopped by hand: auto-start leaves them alone until started again or reconnected. */
     private val userStopped = ConcurrentHashMap.newKeySet<String>()
-    private val autoAttempts = ConcurrentHashMap<String, ArrayDeque<Long>>()
+    private val autoLimits = ConcurrentHashMap<String, RestartLimit>()
 
     // ================================================================ paths
 
@@ -283,8 +283,9 @@ class DeviceManager(
 
     private suspend fun handleDisconnects(list: List<AdbDevice>) {
         val usable = list.filter { it.state.isUsable }.map { it.serial }.toSet()
-        // A reconnect clears a manual stop, so auto-start works again for that device.
+        // A reconnect clears a manual stop and a used-up limit, so auto-start works again for that device.
         userStopped.retainAll(usable)
+        autoLimits.keys.retainAll(usable)
         mirrorProcesses.keys.filter { it !in usable }.forEach(::stopMirror)
         logcats.keys.filter { it !in usable }.forEach { setLogcat(it, false) }
         routeJobs.keys.filter { it !in usable }.forEach { stopRoute(it) }
@@ -309,10 +310,9 @@ class DeviceManager(
         serverStatus.value = results
     }
 
-    /** Starts (or restarts after a crash) DHU for auto-start devices, with a small backoff. */
+    /** Starts (or restarts after a crash) DHU for auto-start devices, within [RestartLimit]. */
     private suspend fun autoStartDue(list: List<AdbDevice>) {
         val state = persisted.value
-        val now = System.currentTimeMillis()
         for (d in list) {
             if (!d.state.isUsable || d.serial !in state.autoStart || d.serial in userStopped) continue
             val profile = state.profileFor(d.serial)
@@ -321,21 +321,14 @@ class DeviceManager(
             val skip = sessionsLock.withLock { d.serial in active || d.serial in starting }
             if (skip) continue
 
-            val attempts = autoAttempts.getOrPut(d.serial) { ArrayDeque() }
-            while (attempts.isNotEmpty() && now - attempts.first() > 60_000) attempts.removeFirst()
-            if (attempts.isNotEmpty() && now - attempts.last() < 5_000) continue
-            if (attempts.size >= 3) {
-                if (attempts.size == 3) {
-                    attempts.addLast(now)
-                    notify(d.serial, "Auto-start for ${rowTitle(d.serial)} gave up after 3 failed attempts in a minute — start it manually.")
+            when (autoLimits.getOrPut(d.serial) { RestartLimit() }.next(System.nanoTime() / 1_000_000)) {
+                RestartLimit.Decision.WAIT -> {}
+                RestartLimit.Decision.GIVE_UP ->
+                    notify(d.serial, "Auto-start for ${rowTitle(d.serial)} gave up after 3 failed attempts in a minute. Start it manually or reconnect the device.")
+                RestartLimit.Decision.START -> {
+                    log(d.serial, "Auto-start")
+                    scope.launch { startSession(d.serial, manual = false) }
                 }
-                continue
-            }
-            attempts.addLast(now)
-            log(d.serial, "Auto-start")
-            scope.launch {
-                val status = startSession(d.serial, manual = false)
-                if (status is SessionStatus.Running) autoAttempts[d.serial]?.clear()
             }
         }
     }
@@ -432,7 +425,10 @@ class DeviceManager(
 
     /** Starts DHU for one device and returns the resulting status: Running, Failed, or Idle when it was stopped meanwhile. */
     suspend fun startSession(serial: String, manual: Boolean = true): SessionStatus {
-        if (manual) userStopped.remove(serial)
+        if (manual) {
+            userStopped.remove(serial)
+            autoLimits.remove(serial)
+        }
         val start = sessionsLock.withLock {
             active[serial]?.let { s -> return SessionStatus.Running(s.localPort, s.dhu?.pid ?: -1) }
             if (serial in starting) return SessionStatus.Starting("already starting")
@@ -704,7 +700,6 @@ class DeviceManager(
         if (session.stoppedByUser || code == 0) setSession(serial, SessionStatus.Idle)
         else {
             setSession(serial, SessionStatus.Failed("DHU exited with code $code — see log"))
-            if (serial in persisted.value.autoStart) log(serial, "Auto-start will restart it")
         }
     }
 
@@ -1035,7 +1030,7 @@ class DeviceManager(
     }
 
     fun setAutoStart(serial: String, on: Boolean) {
-        if (on) { userStopped.remove(serial); autoAttempts.remove(serial) }
+        if (on) { userStopped.remove(serial); autoLimits.remove(serial) }
         mutate { s -> s.copy(autoStart = if (on) s.autoStart + serial else s.autoStart - serial) }
     }
 

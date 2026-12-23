@@ -23,7 +23,7 @@ class EngineSessionTest {
     @AfterTest fun close() = fake.close()
 
     @Test
-    fun startForwardsAPortAndStopRemovesIt() = runBlocking {
+    fun startForwardsAPortAndStopRemovesIt() = runBlocking<Unit> {
         val engine = fake.engine()
         engine.refresh()
         val running = assertIs<SessionStatus.Running>(engine.startSession("A"))
@@ -37,7 +37,7 @@ class EngineSessionTest {
     }
 
     @Test
-    fun aForwardMadeBySomeoneElseIsReusedAndKept() = runBlocking {
+    fun aForwardMadeBySomeoneElseIsReusedAndKept() = runBlocking<Unit> {
         fake.put("forwards", "A tcp:6100 tcp:5277\n")
         val engine = fake.engine()
         engine.refresh()
@@ -47,7 +47,7 @@ class EngineSessionTest {
     }
 
     @Test
-    fun aDeviceWithoutHeadUnitServerFails() = runBlocking {
+    fun aDeviceWithoutHeadUnitServerFails() = runBlocking<Unit> {
         fake.put("server-off")
         val engine = fake.engine()
         engine.refresh()
@@ -55,7 +55,7 @@ class EngineSessionTest {
     }
 
     @Test
-    fun aDisconnectStopsTheSession() = runBlocking {
+    fun aDisconnectStopsTheSession() = runBlocking<Unit> {
         val engine = fake.engine()
         engine.refresh()
         engine.startSession("A")
@@ -66,7 +66,7 @@ class EngineSessionTest {
     }
 
     @Test
-    fun aDhuThatExitsWithAnErrorIsShownAsFailed() = runBlocking {
+    fun aDhuThatExitsWithAnErrorIsShownAsFailed() = runBlocking<Unit> {
         fake.put("dhu-exit", "0.3 7")
         val engine = fake.engine()
         engine.refresh()
@@ -76,7 +76,7 @@ class EngineSessionTest {
     }
 
     @Test
-    fun commandsReachDhuWithAWarningForMissingSensors() = runBlocking {
+    fun commandsReachDhuWithAWarningForMissingSensors() = runBlocking<Unit> {
         val withSpeed = HeadunitProfile.default().copy(dhu = DhuConfig(sensors = setOf("speed")))
         val engine = fake.engine(PersistedState(profiles = listOf(withSpeed)))
         engine.refresh()
@@ -87,7 +87,7 @@ class EngineSessionTest {
     }
 
     @Test
-    fun controlApiStartsAndReportsSessions() = runBlocking {
+    fun controlApiStartsAndReportsSessions() = runBlocking<Unit> {
         val rpc = EngineRpc(fake.engine()) {}
         val start = rpc.handle(RpcRequest("start", kotlinx.serialization.json.buildJsonObject { put("target", kotlinx.serialization.json.JsonPrimitive("A")) }))
         assertEquals("true", start.jsonObject["ok"]!!.jsonPrimitive.content)

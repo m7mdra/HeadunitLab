@@ -22,7 +22,7 @@ class HostPortTest {
     @AfterTest fun close() = fake.close()
 
     @Test
-    fun startingAllDevicesGivesEachItsOwnPort() = runBlocking {
+    fun startingAllDevicesGivesEachItsOwnPort() = runBlocking<Unit> {
         fake.put("delay-forward", "0.2")
         val engine = fake.engine()
         engine.refresh()
@@ -32,7 +32,7 @@ class HostPortTest {
     }
 
     @Test
-    fun portsAreFreeAgainAfterAStop() = runBlocking {
+    fun portsAreFreeAgainAfterAStop() = runBlocking<Unit> {
         val engine = fake.engine()
         engine.refresh()
         val first = assertIs<SessionStatus.Running>(engine.startSession("A")).localPort
@@ -41,7 +41,7 @@ class HostPortTest {
     }
 
     @Test
-    fun aForwardWeDidNotSeeIsNeverTakenOver() = runBlocking {
+    fun aForwardWeDidNotSeeIsNeverTakenOver() = runBlocking<Unit> {
         fake.put("forwards", "other tcp:5277 tcp:5277\n")
         val settings = fake.engine().store.file
         // Another program forwards the port right after we listed the forwards.
