@@ -10,6 +10,7 @@ import kotlinx.coroutines.runInterruptible
 import com.headunitlab.platform.Os
 import com.headunitlab.platform.currentOs
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 
 /**
@@ -19,6 +20,7 @@ import java.security.MessageDigest
 class ContainerRuntime(
     private val dockerPathSetting: () -> String,
     private val workDir: File,
+    private val os: Os = currentOs,
 ) {
     /** Bundled build context (copied from docker/dhu at build time). */
     private val contextFiles = listOf("Dockerfile", "entrypoint.sh", "container.ini")
@@ -66,10 +68,26 @@ class ContainerRuntime(
 
     /** Null when Docker is usable, otherwise a user-facing explanation. */
     suspend fun problem(): String? {
-        val r = runCatching { docker(listOf("info", "--format", "{{.ServerVersion}}"), 15_000) }
-            .getOrElse { return "Docker not found. Install Docker Desktop or OrbStack (or set the docker path in Settings)." }
-        return if (r.ok) null else "Docker isn't running: ${r.combined.lines().firstOrNull { it.isNotBlank() } ?: "start Docker Desktop / OrbStack"}"
+        val r = try {
+            info()
+        } catch (_: IOException) {
+            return "Docker not found. Install Docker Desktop or OrbStack (or set the docker path in Settings)."
+        }
+        return when {
+            !r.ok -> "Docker isn't running: ${r.combined.lines().firstOrNull { it.isNotBlank() } ?: "start Docker Desktop / OrbStack"}"
+            os == Os.LINUX && "name=rootless" in r.stdout -> "The embedded display needs Docker Desktop or a Docker Engine that runs as root: rootless Docker can't reach the phone."
+            else -> null
+        }
     }
+
+    private suspend fun info(): ProcessResult = docker(listOf("info", "--format", "{{.OperatingSystem}} {{.SecurityOptions}}"), 15_000)
+
+    /**
+     * `adb forward` listens on the host's loopback address. Docker Desktop, OrbStack and Colima pass
+     * `host.docker.internal` on to it; a Docker Engine right on Linux doesn't, so there the container
+     * has to share the host's network.
+     */
+    suspend fun needsHostNetwork(): Boolean = os == Os.LINUX && !info().stdout.startsWith("Docker Desktop")
 
     suspend fun imageExists(): Boolean =
         docker(listOf("image", "inspect", imageTag), 15_000).ok
@@ -100,6 +118,8 @@ class ContainerRuntime(
         val mounts: Map<File, String>,
         /** Extra args for desktop-head-unit (e.g. `-c /config/profile.ini`). */
         val dhuArgs: List<String>,
+        /** See [needsHostNetwork]. */
+        val hostNetwork: Boolean = false,
     )
 
     /** `docker run` attached (with a TTY so DHU logs aren't buffered); the process lives as long as the container. */
@@ -107,10 +127,10 @@ class ContainerRuntime(
         val cmd = mutableListOf(
             "run", "--rm", "-t", "--name", spec.name, "--platform", "linux/amd64",
             "--label", LABEL,
-            "--add-host=host.docker.internal:host-gateway",
             "-e", "ADB_PORT=${spec.hostAdbPort}", "-e", "VNC_PASSWORD", // its value comes from the environment: arguments show up in the process list
-            "-p", "127.0.0.1:${spec.vncPort}:5900",
         )
+        cmd += if (spec.hostNetwork) listOf("--network", "host", "-e", "HOST_NETWORK=1", "-e", "VNC_PORT=${spec.vncPort}")
+        else listOf("--add-host=host.docker.internal:host-gateway", "-p", "127.0.0.1:${spec.vncPort}:5900")
         spec.mounts.forEach { (host, inside) -> cmd += listOf("-v", "${host.absolutePath}:$inside:ro") }
         cmd += imageTag
         cmd += spec.dhuArgs

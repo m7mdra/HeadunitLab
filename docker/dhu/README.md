@@ -38,6 +38,11 @@ container: DHU renders with Mesa (software). No audio/microphone.
 DHU is downloaded from Google when the image is built (`DHU_ZIP` build arg; 2.1 is the preview channel,
 `desktop-head-unit-linux-x64_r02.0.zip` is stable). It isn't redistributed.
 
+On Linux with plain Docker Engine, `host.docker.internal` is the bridge address and doesn't reach the adb forward, which
+listens on 127.0.0.1. The app then starts the container with `--network host` and `HOST_NETWORK=1`: DHU connects to the
+forward directly, and VNC listens on 127.0.0.1 at `VNC_PORT`. `run.sh` is for Docker Desktop and OrbStack only.
+Rootless Docker isn't supported.
+
 ## Verified so far (Apple Silicon Mac, Rosetta, Xiaomi M2102J20SG over USB)
 - A phone projects into the container: version 1.7, TLS, Android Auto renders in the VNC view.
 - Taps and drags in TigerVNC reach the phone.
