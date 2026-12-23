@@ -8,6 +8,7 @@
 #   container-NAME   a container that is running; `docker rm` deletes it, which ends its `docker run`
 #   vnc-password     the password `docker run` got through its environment
 #   docker-calls     log of every call
+#   docker-ps        what `docker ps` prints; delay-ps: seconds that takes
 #   docker-info      what `docker info` prints
 D="$(cd "$(dirname "$0")" && pwd)"
 echo "$*" >> "$D/docker-calls"
@@ -20,6 +21,7 @@ case "$1" in
        [ -f "$D/delay-run" ] && sleep "$(cat "$D/delay-run")"
        touch "$D/container-$name"; while [ -f "$D/container-$name" ]; do sleep 0.05; done; exit 137 ;;
   exec) if [ "$2" = -i ]; then cat >> "$D/dhu-input"; else [ -f "$D/pipe" ]; fi ;;
+  ps) [ -f "$D/delay-ps" ] && sleep "$(cat "$D/delay-ps")"; cat "$D/docker-ps" 2>/dev/null ;;
   cp) [ -f "$D/screenshot" ] && cp "$D/screenshot" "$3" ;;
   rm) shift 2; for name in "$@"; do rm -f "$D/container-$name"; done ;;
 esac
