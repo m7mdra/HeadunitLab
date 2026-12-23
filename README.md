@@ -209,7 +209,9 @@ Changes made in the app are saved back to that file, so it can be committed and 
 If the file can't be read (e.g. a typo after editing it by hand), the app says so, starts with defaults and copies
 the file to `<name>.bad-<time>` before it saves anything.
 Settings → *Configuration file* shows which file is in use, can **Export…** the current setup, and can
-**Import profiles…** from another file. Unset options are left out, so the file stays small.
+**Import profiles…** from another file. Importing only adds: your own profiles, including Default, stay as they are,
+and an imported profile with the same id as one of yours is added next to it. Unset options are left out, so the file
+stays small.
 See [`docs/headunit-lab.example.json`](docs/headunit-lab.example.json).
 
 Formerly *HeadunitManager* / `hum`: the old `headunit-manager.json` file name and `HEADUNIT_MANAGER_CONFIG`

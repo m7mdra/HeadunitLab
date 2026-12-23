@@ -1009,11 +1009,14 @@ class DeviceManager(
             .onFailure { notify(GLOBAL_LOG, "Export failed: ${it.message}") }
     }
 
+    /** Adds the profiles of another config. Existing profiles never change; see [ProfileImport]. */
     fun importProfiles(source: File) {
         runCatching { store.read(source) }
             .onSuccess { other ->
-                other.profiles.forEach(::upsertProfile)
-                notify(GLOBAL_LOG, "Imported ${other.profiles.size} profile(s) from ${source.name}")
+                var added = emptyList<HeadunitProfile>()
+                mutate { s -> ProfileImport.merge(s.profiles, other.profiles).let { added = it.added; s.copy(profiles = it.profiles) } }
+                notify(GLOBAL_LOG, if (added.isEmpty()) "Nothing new to import from ${source.name}"
+                else "Imported ${added.size} profile(s) from ${source.name}: ${added.joinToString { it.name }}")
             }
             .onFailure { notify(GLOBAL_LOG, "Import failed: ${it.message}") }
     }
