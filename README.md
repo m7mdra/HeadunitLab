@@ -96,7 +96,7 @@ anonymously.
 | `--all` (default) | Both | |
 
 Options: `--version 1.2.0` for a specific release, `--from DIR` to install already-downloaded files. Downloads are
-checked against `SHA256SUMS`. On Windows, run the `.msi`, or unzip the core and use `bin\hlab.bat`.
+checked against `SHA256SUMS` and refused if it has no entry for them. On Windows, run the `.msi`, or unzip the core and use `bin\hlab.bat`.
 
 ## Requirements
 - JDK 17+ (only needed to build).
