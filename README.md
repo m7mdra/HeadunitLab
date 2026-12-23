@@ -78,18 +78,16 @@ Everything in the app is also available from the **`hlab`** command line, built 
 
 ## Install
 Download from the [latest release](https://github.com/m7mdra/HeadunitLab/releases/latest), or use the script
-(macOS / Linux).
-
-While the repository is **private**, install with the GitHub CLI (once: `brew install gh && gh auth login`):
-```bash
-gh api repos/m7mdra/HeadunitLab/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | sh -s -- --gui
-```
-Once it's **public**, no login is needed:
+(macOS / Linux):
 ```bash
 curl -fsSL https://raw.githubusercontent.com/m7mdra/HeadunitLab/main/scripts/install.sh | sh -s -- --gui
 ```
+Or with the GitHub CLI (once: `brew install gh && gh auth login`):
+```bash
+gh api repos/m7mdra/HeadunitLab/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | sh -s -- --gui
+```
 The script downloads with `gh` when you're logged in, else with a `GITHUB_TOKEN` / `GH_TOKEN` if set, else
-anonymously (public only).
+anonymously.
 
 | Choice | What you get | Files |
 |---|---|---|
@@ -157,7 +155,7 @@ started from the CLI shows up in the window and the other way round.
 This builds `cli/build/install/hlab/bin/hlab`. Put that folder on your PATH (zsh), then rerun `installDist` after
 pulling to update it:
 ```bash
-echo 'export PATH="$HOME/StudioProjects/HeadunitManager/cli/build/install/hlab/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
+echo 'export PATH="$HOME/StudioProjects/HeadunitLab/cli/build/install/hlab/bin:$PATH"' >> ~/.zshrc && source ~/.zshrc
 ```
 `hlab` needs Java 17+ (`export JAVA_HOME=$(/usr/libexec/java_home -v 21)` if it can't find one).
 

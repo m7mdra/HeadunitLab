@@ -131,8 +131,8 @@ class StateStore(val file: File = defaultFile(), val source: Source = Source.DEF
         /**
          * Picks the config file at startup, first match wins:
          * 1. `--config <file>` / `--config=<file>` argument
-         * 2. `HEADUNIT_MANAGER_CONFIG` environment variable
-         * 3. `headunit-manager.json` in the working directory (if it exists)
+         * 2. `HEADUNIT_LAB_CONFIG` environment variable (falls back to `HEADUNIT_MANAGER_CONFIG`)
+         * 3. `headunit-lab.json` in the working directory (falls back to `headunit-manager.json`)
          * 4. per-user default
          */
         fun resolve(
