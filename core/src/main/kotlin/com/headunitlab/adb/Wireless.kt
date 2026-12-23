@@ -18,7 +18,7 @@ object WirelessParser {
      * `adb mdns services`:
      * ```
      * List of discovered mdns services
-     * adb-R9AMC1BF8VJ-Xyz12a	_adb-tls-connect._tcp	192.168.1.23:37145
+     * adb-R58M12ABCDE-Xyz12a	_adb-tls-connect._tcp	192.168.1.23:37145
      * ```
      */
     fun parseServices(output: String): List<MdnsService> =
@@ -27,7 +27,10 @@ object WirelessParser {
             .filter { it.isNotEmpty() && !it.startsWith("List of") }
             .mapNotNull { line ->
                 val cols = line.split(ws)
-                if (cols.size >= 3 && address.matches(cols.last())) MdnsService(cols[0], cols[1].removeSuffix("."), cols.last()) else null
+                // A name can contain spaces: "adb-R9-Xyz (2)".
+                if (cols.size >= 3 && address.matches(cols.last())) {
+                    MdnsService(cols.dropLast(2).joinToString(" "), cols[cols.size - 2].removeSuffix("."), cols.last())
+                } else null
             }
             .toList()
 

@@ -173,7 +173,7 @@ hlab screenshot pixel [file.png]
 hlab send pixel "restrict all; speed 15"   any DHU console command
 hlab install all app.apk | hlab logcat pixel | hlab logs pixel --logcat -f
 hlab discover | hlab pair 192.168.1.23:41235 123456 | hlab connect 192.168.1.23:37145
-hlab profiles | hlab assign pixel "Nav test" | hlab alias R9AMC1BF8VJ pixel | hlab autostart pixel on
+hlab profiles | hlab assign pixel "Nav test" | hlab alias R58M12ABCDE pixel | hlab autostart pixel on
 hlab mirror pixel [--off] | hlab open-aa pixel
 hlab engine status | stop | run     hlab rpc help   (raw API)
 ```

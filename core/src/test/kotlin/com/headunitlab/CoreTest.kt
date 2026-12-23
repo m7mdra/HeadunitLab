@@ -45,9 +45,9 @@ class MirrorArgsTest {
     @Test
     fun defaultTemplateKeepsWindowTitleAsOneArg() {
         assertEquals(
-            listOf("-s", "R9AMC1BF8VJ", "--window-title", "SM G973F (R9AMC1BF8VJ)", "--stay-awake"),
+            listOf("-s", "R58M12ABCDE", "--window-title", "SM G973F (R58M12ABCDE)", "--stay-awake"),
             com.headunitlab.mirror.MirrorArgs.build(
-                com.headunitlab.model.AppSettings.DEFAULT_MIRROR_ARGS, "R9AMC1BF8VJ", "SM G973F",
+                com.headunitlab.model.AppSettings.DEFAULT_MIRROR_ARGS, "R58M12ABCDE", "SM G973F",
             ),
         )
     }
@@ -129,7 +129,7 @@ class StateTest {
         val store = StateStore(file)
         val state = PersistedState(
             profiles = listOf(HeadunitProfile.default(), HeadunitProfile(id = "n", name = "Night", configPath = "config/night.ini")),
-            assignments = mapOf("R9AMC1BF8VJ" to "n"),
+            assignments = mapOf("R58M12ABCDE" to "n"),
         )
         store.save(state)
         assertEquals(state, store.load())

@@ -25,12 +25,13 @@ object AdbParser {
             .toList()
 
     private val whitespace = Regex("\\s+")
+    private val stateStart = Regex("\\s+(?=(?:${AdbState.entries.joinToString("|") { Regex.escape(it.raw) }})(?:\\s|$))")
 
     internal fun parseDeviceLine(line: String): AdbDevice? {
-        val parts = line.split(whitespace, limit = 2)
-        if (parts.size < 2) return null
-        val serial = parts[0]
-        val rest = parts[1]
+        // A serial can contain spaces, e.g. "adb-R9-Xyz (2)._adb-tls-connect._tcp": it ends where a known state starts.
+        val split = stateStart.find(line)?.range ?: whitespace.find(line)?.range ?: return null
+        val serial = line.substring(0, split.first)
+        val rest = line.substring(split.last + 1)
 
         val state = AdbState.parse(rest)
         // Everything after the state are key:value attributes (state may itself contain spaces).
@@ -97,11 +98,16 @@ object AdbParser {
         ).any { it in o }
     }
 
-    /** Parses `adb forward --list`: `<serial> tcp:<local> tcp:<remote>` -> list of (serial, local port). */
-    fun parseForwardList(output: String): List<Pair<String, Int>> =
+    data class Forward(val serial: String, val local: String, val remote: String) {
+        /** The host port, or null when the local end isn't tcp. */
+        val hostPort: Int? get() = local.takeIf { it.startsWith("tcp:") }?.removePrefix("tcp:")?.toIntOrNull()
+    }
+
+    /** Parses `adb forward --list`: `<serial> tcp:<local> tcp:<remote>`, where the serial can contain spaces. */
+    fun parseForwardList(output: String): List<Forward> =
         output.lineSequence()
             .map { it.trim().split(whitespace) }
-            .filter { it.size >= 3 && it[1].startsWith("tcp:") }
-            .mapNotNull { cols -> cols[1].removePrefix("tcp:").toIntOrNull()?.let { cols[0] to it } }
+            .filter { it.size >= 3 }
+            .map { cols -> Forward(cols.dropLast(2).joinToString(" "), cols[cols.size - 2], cols.last()) }
             .toList()
 }

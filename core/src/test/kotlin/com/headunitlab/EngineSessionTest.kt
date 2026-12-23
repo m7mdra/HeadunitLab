@@ -4,6 +4,7 @@ import com.headunitlab.model.DhuConfig
 import com.headunitlab.model.HeadunitProfile
 import com.headunitlab.model.PersistedState
 import com.headunitlab.model.SessionStatus
+import com.headunitlab.model.Transport
 import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -68,6 +69,18 @@ class EngineSessionTest {
         engine.startSession("A")
         waitUntil("failed") { (engine.session("A") as? SessionStatus.Failed)?.message?.contains("code 7") == true }
         assertEquals(emptyList(), fake.lines("forwards"))
+    }
+
+    @Test
+    fun aUsbProfileUsesAdbForADeviceOnWifi() = runBlocking<Unit> {
+        fake.devices("192.0.2.1:5555", "PHONE")
+        val engine = fake.engine(PersistedState(profiles = listOf(HeadunitProfile.default().copy(transport = Transport.USB))))
+        engine.refresh()
+        val wifi = assertIs<SessionStatus.Running>(engine.startSession("192.0.2.1:5555"))
+        assertEquals(null, assertIs<SessionStatus.Running>(engine.startSession("PHONE")).localPort)
+        waitUntil("both DHUs started") { fake.lines("dhu-calls").size == 2 }
+        assertTrue(fake.lines("dhu-calls").any { it.startsWith("--adb=${wifi.localPort}") })
+        assertTrue(fake.lines("dhu-calls").any { it.startsWith("--usb=PHONE") })
     }
 
     @Test
