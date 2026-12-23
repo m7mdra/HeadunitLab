@@ -63,6 +63,37 @@ class EngineRpcTest {
     }
 
     @Test
+    fun stopSaysWhenNothingWasRunning() = runBlocking<Unit> {
+        val rpc = EngineRpc(fake.engine()) {}
+        fun JsonObject.messages() = this["results"]!!.jsonArray.map { it.jsonObject["message"]!!.jsonPrimitive.content }
+        val nothing = rpc.call("stop", "target" to "all")
+        assertEquals("Nothing is running" to 0, nothing["message"]!!.jsonPrimitive.content to nothing["results"]!!.jsonArray.size)
+        assertEquals(listOf("Not running"), rpc.call("stop", "target" to "A").messages())
+        rpc.call("start", "target" to "A")
+        assertEquals(listOf("Stopped"), rpc.call("stop", "target" to "A").messages())
+    }
+
+    @Test
+    fun oneDeviceCommandsRefuseSeveral() = runBlocking<Unit> {
+        val rpc = EngineRpc(fake.engine()) {}
+        for (method in listOf("alias", "logs", "screenshot")) {
+            assertEquals("\"all\" must be a single device", assertFailsWith<RpcException> { rpc.call(method, "target" to "all") }.message)
+        }
+    }
+
+    @Test
+    fun logsContinueAfterThePreviousAnswer() = runBlocking<Unit> {
+        val engine = fake.engine()
+        val rpc = EngineRpc(engine) {}
+        fun JsonObject.lines() = this["lines"]!!.jsonArray.map { it.jsonPrimitive.content.substringAfter("  ") }
+        engine.log("A", "one"); engine.log("A", "two")
+        val first = rpc.call("logs", "target" to "A", "tail" to "1")
+        assertEquals(listOf("two"), first.lines())
+        engine.log("A", "one"); engine.log("A", "two")
+        assertEquals(listOf("one", "two"), rpc.call("logs", "target" to "A", "after" to first["next"]!!.jsonPrimitive.content).lines())
+    }
+
+    @Test
     fun shutdownDoesNotWaitForAdb() = runBlocking<Unit> {
         fake.put("delay-devices", "3")
         var asked = false

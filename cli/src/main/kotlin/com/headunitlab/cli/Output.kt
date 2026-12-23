@@ -7,7 +7,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
 
 /** Human-readable rendering of control-API results. */
 object Output {
@@ -88,15 +87,4 @@ object Output {
         println(line(header))
         rows.forEach { println(line(it)) }
     }
-
-    /** Index in [now] where lines not present at the end of [before] start (for `logs --follow`). */
-    fun newSince(before: List<String>, now: List<String>): Int {
-        if (before.isEmpty()) return 0
-        val lastSeen = before.last()
-        val idx = now.lastIndexOf(lastSeen)
-        return if (idx >= 0) idx + 1 else 0
-    }
-
-    @Suppress("unused")
-    private fun JsonElement.obj() = jsonObject
 }

@@ -165,7 +165,7 @@ hlab start all | stop all           or a TARGET: serial, alias, unique part of t
 hlab night pixel | hlab day pixel
 hlab drive pixel | hlab park pixel   restrictions + gear + parking brake
 hlab speed pixel 80                 km/h      hlab gear pixel D      hlab fuel pixel 20 --range 90
-hlab location pixel 24.7136 46.6753
+hlab location pixel 24.7136 46.6753   negative values work too
 hlab key pixel home                 home, back, media, navigation, call, …
 hlab mic pixel navhome              DHU voice samples (hlab mic --list)
 hlab route pixel trip.gpx -x 5      play a GPX route (--loop, --kmh 50 when no timestamps)

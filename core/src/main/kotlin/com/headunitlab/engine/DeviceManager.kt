@@ -376,8 +376,8 @@ class DeviceManager(
         }
     }
 
-    fun resolveTarget(spec: String): String =
-        resolveTargets(spec).singleOrNull() ?: throw TargetException("\"$spec\" must be a single device")
+    fun resolveTarget(spec: String, onlyUsable: Boolean = true): String =
+        resolveTargets(spec, onlyUsable).singleOrNull() ?: throw TargetException("\"$spec\" must be a single device")
 
     private fun rowTitle(serial: String) =
         persisted.value.aliases[serial] ?: devices.value.firstOrNull { it.serial == serial }?.displayName ?: serial
