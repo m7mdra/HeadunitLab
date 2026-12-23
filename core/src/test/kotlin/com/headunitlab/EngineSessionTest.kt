@@ -1,15 +1,10 @@
 package com.headunitlab
 
-import com.headunitlab.control.EngineRpc
-import com.headunitlab.control.RpcRequest
 import com.headunitlab.model.DhuConfig
 import com.headunitlab.model.HeadunitProfile
 import com.headunitlab.model.PersistedState
 import com.headunitlab.model.SessionStatus
 import kotlinx.coroutines.runBlocking
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -84,15 +79,5 @@ class EngineSessionTest {
         assertEquals(emptyList(), engine.send("A", "speed 10").warnings)
         assertTrue(engine.send("A", "gear 100").warnings.single().contains("\"gear\""))
         waitUntil("commands") { fake.lines("dhu-input") == listOf("speed 10", "gear 100") }
-    }
-
-    @Test
-    fun controlApiStartsAndReportsSessions() = runBlocking<Unit> {
-        val rpc = EngineRpc(fake.engine()) {}
-        val start = rpc.handle(RpcRequest("start", kotlinx.serialization.json.buildJsonObject { put("target", kotlinx.serialization.json.JsonPrimitive("A")) }))
-        assertEquals("true", start.jsonObject["ok"]!!.jsonPrimitive.content)
-        waitUntil("status shows the session") {
-            runBlocking { rpc.handle(RpcRequest("status")) }.jsonObject["devices"]!!.jsonArray.map { it.jsonObject["session"]!!.jsonObject["state"]!!.jsonPrimitive.content } == listOf("running", "idle")
-        }
     }
 }

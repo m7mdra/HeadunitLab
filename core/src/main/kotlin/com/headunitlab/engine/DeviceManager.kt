@@ -173,22 +173,25 @@ class DeviceManager(
 
     private val live = combine(serverStatus, sessionStatus, mirroring, routeProgress, logcatOn) { a, b, c, d, e -> Live(a, b, c, d, e) }
 
-    val rows: StateFlow<List<DeviceRow>> =
-        combine(devices, persisted, live) { devs, state, l ->
-            devs.map { d ->
-                DeviceRow(
-                    device = d,
-                    profile = state.profileFor(d.serial),
-                    serverStatus = l.servers[d.serial] ?: ServerStatus.UNKNOWN,
-                    session = l.sessions[d.serial] ?: SessionStatus.Idle,
-                    mirroring = d.serial in l.mirrored,
-                    alias = state.aliases[d.serial],
-                    autoStart = d.serial in state.autoStart,
-                    route = l.routes[d.serial],
-                    logcat = d.serial in l.logcats,
-                )
-            }
-        }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+    val rows: StateFlow<List<DeviceRow>> = combine(devices, persisted, live, ::rowsOf).stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** The rows at this moment. [rows] follows a little later, too late for a request that comes right after a change. */
+    fun currentRows(): List<DeviceRow> =
+        rowsOf(devices.value, persisted.value, Live(serverStatus.value, sessionStatus.value, mirroring.value, routeProgress.value, logcatOn.value))
+
+    private fun rowsOf(devs: List<AdbDevice>, state: PersistedState, l: Live): List<DeviceRow> = devs.map { d ->
+        DeviceRow(
+            device = d,
+            profile = state.profileFor(d.serial),
+            serverStatus = l.servers[d.serial] ?: ServerStatus.UNKNOWN,
+            session = l.sessions[d.serial] ?: SessionStatus.Idle,
+            mirroring = d.serial in l.mirrored,
+            alias = state.aliases[d.serial],
+            autoStart = d.serial in state.autoStart,
+            route = l.routes[d.serial],
+            logcat = d.serial in l.logcats,
+        )
+    }
 
     private val external = tools(this)
     private val adb = external.adb
@@ -259,26 +262,34 @@ class DeviceManager(
         }
     }
 
-    @Volatile private var lastRefreshAt = 0L
+    private val refreshLock = Mutex()
+    @Volatile private var scanned = false
 
-    /** Makes sure the device list has been read at least once (e.g. right after a headless engine starts). */
+    /** Returns once the device list has been read at least once. Only the first scan is waited for, never a later one. */
     suspend fun ensureRefreshed() {
-        if (lastRefreshAt == 0L) refresh()
+        if (!scanned) refreshLock.withLock { if (!scanned) scan() }
     }
 
-    suspend fun refresh() {
-        lastRefreshAt = System.currentTimeMillis()
-        _mirrorAvailable.value = mirrorLauncher.isAvailable()
-        val list = try {
-            adb.listDevices().also { _adbError.value = null }
-        } catch (e: Exception) {
-            _adbError.value = "adb unavailable: ${e.message ?: e::class.simpleName}"
-            return
+    suspend fun refresh() = refreshLock.withLock { scan() }
+
+    private suspend fun scan() {
+        try {
+            _mirrorAvailable.value = mirrorLauncher.isAvailable()
+            val list = try {
+                adb.listDevices().also { _adbError.value = null }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _adbError.value = "adb unavailable: ${e.message ?: e::class.simpleName}"
+                return
+            }
+            devices.value = list
+            handleDisconnects(list)
+            refreshServerStatuses(list)
+            autoStartDue(list)
+        } finally {
+            scanned = true
         }
-        devices.value = list
-        handleDisconnects(list)
-        refreshServerStatuses(list)
-        autoStartDue(list)
     }
 
     private suspend fun handleDisconnects(list: List<AdbDevice>) {
