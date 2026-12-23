@@ -57,6 +57,6 @@ class ConfigSaveTest {
         val engine = DeviceManager(StateStore(File(notAFolder, "state.json")))
         engine.setAlias("S", "x")
         engine.shutdown()
-        assertTrue(engine.logs.value[DeviceManager.GLOBAL_LOG].orEmpty().any { "Couldn't save" in it })
+        assertTrue(engine.logs.value[DeviceManager.GLOBAL_LOG]?.lines.orEmpty().any { "Couldn't save" in it })
     }
 }

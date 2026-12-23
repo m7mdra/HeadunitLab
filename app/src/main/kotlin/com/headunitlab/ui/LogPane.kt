@@ -7,7 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
@@ -23,6 +23,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.headunitlab.engine.LogBuffer
 import com.headunitlab.ui.theme.HeadunitTheme
 import com.headunitlab.ui.theme.MonoSmall
 import com.headunitlab.ui.theme.StatusColors
@@ -31,7 +32,7 @@ import com.headunitlab.ui.theme.StatusColors
 @Composable
 fun LogPane(
     title: String,
-    lines: List<String>,
+    log: LogBuffer,
     tabs: List<String> = emptyList(),
     selectedTab: Int = 0,
     onTab: (Int) -> Unit = {},
@@ -42,9 +43,16 @@ fun LogPane(
 ) {
     val c = HeadunitTheme.status
     val shape = MaterialTheme.shapes.large
+    val lines = log.lines
     val listState = rememberLazyListState()
-    LaunchedEffect(lines.size, expanded) {
-        if (expanded && lines.isNotEmpty()) listState.scrollToItem(lines.lastIndex)
+    // Follow new lines until the user scrolls up, and again once they are back at the end.
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling -> if (!scrolling) follow = !listState.canScrollForward }
+    }
+    LaunchedEffect(lines.isEmpty()) { if (lines.isEmpty()) follow = true }
+    LaunchedEffect(log.total, expanded, selectedTab) {
+        if (expanded && follow && lines.isNotEmpty()) listState.scrollToItem(lines.lastIndex)
     }
     val chevron by animateFloatAsState(if (expanded) 0f else 180f, label = "chevron")
 
@@ -107,7 +115,9 @@ fun LogPane(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 12.dp),
                     ) {
-                        items(lines) { line -> LogLine(line, c) }
+                        // Numbered from the start of the log, so the view stays put when old lines drop off.
+                        val first = log.total - lines.size
+                        itemsIndexed(lines, key = { i, _ -> first + i }) { _, line -> LogLine(line, c) }
                     }
                 }
             }

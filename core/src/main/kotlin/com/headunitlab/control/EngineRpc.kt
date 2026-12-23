@@ -2,6 +2,7 @@ package com.headunitlab.control
 
 import com.headunitlab.engine.ActionResult
 import com.headunitlab.engine.DeviceManager
+import com.headunitlab.engine.LogBuffer
 import com.headunitlab.engine.TargetException
 import com.headunitlab.model.DeviceRow
 import com.headunitlab.model.SessionStatus
@@ -208,9 +209,9 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
             val s = engine.resolveTargets(target, onlyUsable = false).single()
             if (p.str("source") == "logcat") DeviceManager.logcatKey(s) else s
         }
-        val tail = (p.int("tail") ?: 100).coerceIn(1, DeviceManager.MAX_LOG_LINES)
+        val tail = (p.int("tail") ?: 100).coerceIn(1, LogBuffer.MAX_LINES)
         return buildJsonObject {
-            putJsonArray("lines") { engine.logs.value[key].orEmpty().takeLast(tail).forEach { add(JsonPrimitive(it)) } }
+            putJsonArray("lines") { engine.logs.value[key]?.lines.orEmpty().takeLast(tail).forEach { add(JsonPrimitive(it)) } }
         }
     }
 
