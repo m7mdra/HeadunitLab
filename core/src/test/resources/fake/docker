@@ -4,6 +4,7 @@
 #   delay-build      seconds `docker build` takes; build-pid holds its process id
 #   delay-run        seconds before `docker run` has created its container
 #   pipe             if present, the container's command pipe is ready
+#   screenshot       what `docker cp` copies out of the container
 #   container-NAME   a container that is running; `docker rm` deletes it, which ends its `docker run`
 #   docker-calls     log of every call
 #   docker-info      what `docker info` prints
@@ -17,5 +18,6 @@ case "$1" in
        [ -f "$D/delay-run" ] && sleep "$(cat "$D/delay-run")"
        touch "$D/container-$name"; while [ -f "$D/container-$name" ]; do sleep 0.05; done; exit 137 ;;
   exec) if [ "$2" = -i ]; then cat >> "$D/dhu-input"; else [ -f "$D/pipe" ]; fi ;;
+  cp) [ -f "$D/screenshot" ] && cp "$D/screenshot" "$3" ;;
   rm) shift 2; for name in "$@"; do rm -f "$D/container-$name"; done ;;
 esac
