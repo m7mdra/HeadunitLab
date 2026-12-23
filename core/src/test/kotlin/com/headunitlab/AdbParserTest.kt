@@ -19,9 +19,9 @@ class AdbParserTest {
             * daemon not running; starting now at tcp:5037
             * daemon started successfully
             List of devices attached
-            R9AMC1BF8VJ            device usb:1-1 product:beyond1lte model:SM_G973F device:beyond1 transport_id:3
+            R58M12ABCDE            device usb:1-1 product:beyond1lte model:SM_G973F device:beyond1 transport_id:3
             emulator-5554          device product:sdk_gphone64_arm64 model:sdk_gphone64_arm64 device:emu64a transport_id:1
-            ac6a4cf9               unauthorized usb:1-2 transport_id:4
+            0123abcd               unauthorized usb:1-2 transport_id:4
             9A281FFAZ00XYZ         no permissions (missing udev rules? user is in the plugdev group); see [http://developer.android.com/tools/device.html] usb:1-3 transport_id:5
             0123456789ABCDEF       offline transport_id:6
 
@@ -31,7 +31,7 @@ class AdbParserTest {
         assertEquals(5, devices.size)
 
         val phone = devices[0]
-        assertEquals("R9AMC1BF8VJ", phone.serial)
+        assertEquals("R58M12ABCDE", phone.serial)
         assertEquals(AdbState.DEVICE, phone.state)
         assertEquals("SM_G973F", phone.model)
         assertEquals("SM G973F", phone.displayName)
@@ -46,6 +46,23 @@ class AdbParserTest {
         assertEquals(AdbState.NO_PERMISSIONS, devices[3].state)
         assertEquals(AdbState.OFFLINE, devices[4].state)
         assertFalse(devices[4].state.isUsable)
+    }
+
+    @Test
+    fun serialsCanContainSpaces() {
+        val serial = "adb-R9-Xyz (2)._adb-tls-connect._tcp"
+        val d = AdbParser.parseDevices("$serial device product:p model:M device:d transport_id:1").single()
+        assertEquals(listOf(serial, AdbState.DEVICE, "M"), listOf(d.serial, d.state, d.model))
+        assertTrue(d.isWireless)
+        assertEquals(AdbParser.Forward(serial, "tcp:5278", "tcp:5277"), AdbParser.parseForwardList("$serial tcp:5278 tcp:5277").single())
+        val s = com.headunitlab.adb.WirelessParser.parseServices("adb-R9-Xyz (2)\t_adb-tls-connect._tcp\t192.0.2.1:37145").single()
+        assertEquals("adb-R9-Xyz (2)" to "_adb-tls-connect._tcp", s.name to s.type)
+    }
+
+    @Test
+    fun anUnknownStateKeepsTheFirstWordAsSerial() {
+        val d = AdbParser.parseDevices("ABC123 rescue usb:1-1 transport_id:2").single()
+        assertEquals("ABC123" to AdbState.UNKNOWN, d.serial to d.state)
     }
 
     @Test
@@ -113,24 +130,24 @@ class AdbParserTest {
 
     /** Real `adb forward --list` output from a machine running three DHU sessions. */
     private val realForwardList = """
-        ac6a4cf9 tcp:5278 tcp:5277
-        R9AMC1BF8VJ tcp:65493 localabstract:mobilecli.sa.thtc.tareeqi
-        R9AMC1BF8VJ tcp:5279 tcp:5277
+        0123abcd tcp:5278 tcp:5277
+        R58M12ABCDE tcp:65493 localabstract:com.example.app
+        R58M12ABCDE tcp:5279 tcp:5277
         emulator-5554 tcp:5277 tcp:5277
     """.trimIndent()
 
     @Test
     fun parsesForwardListHostPorts() {
-        val ports = AdbParser.parseForwardList(realForwardList).map { it.second }.toSet()
+        val ports = AdbParser.parseForwardList(realForwardList).mapNotNull { it.hostPort }.toSet()
         assertEquals(setOf(5278, 65493, 5279, 5277), ports)
     }
 
     @Test
     fun findsExistingHeadunitForwardsPerDevice() = runTest {
         val client = AdbClient(adbPath = { "adb" }, runner = { _, _ -> ProcessResult(0, realForwardList, "") })
-        assertEquals(listOf(5278), client.existingForwards("ac6a4cf9", 5277))
+        assertEquals(listOf(5278), client.existingForwards("0123abcd", 5277))
         // localabstract forward must not be mistaken for a head unit forward
-        assertEquals(listOf(5279), client.existingForwards("R9AMC1BF8VJ", 5277))
+        assertEquals(listOf(5279), client.existingForwards("R58M12ABCDE", 5277))
         assertEquals(listOf(5277), client.existingForwards("emulator-5554", 5277))
         assertEquals(emptyList(), client.existingForwards("unknown", 5277))
     }

@@ -30,18 +30,13 @@ class AdbClient(
         adb("-s", serial, "shell", command, timeoutMs = timeoutMs)
 
     /** Existing `adb forward` host ports for [serial] whose remote end is tcp:[remotePort]. */
-    suspend fun existingForwards(serial: String, remotePort: Int): List<Int> {
-        val out = adbOrThrow("forward", "--list")
-        return out.lineSequence()
-            .map { it.trim().split(Regex("\\s+")) }
-            .filter { it.size >= 3 && it[0] == serial && it[2] == "tcp:$remotePort" && it[1].startsWith("tcp:") }
-            .mapNotNull { it[1].removePrefix("tcp:").toIntOrNull() }
-            .toList()
-    }
+    suspend fun existingForwards(serial: String, remotePort: Int): List<Int> =
+        forwards().filter { it.serial == serial && it.remote == "tcp:$remotePort" }.mapNotNull { it.hostPort }
 
     /** Host ports used by any adb forward (any device). */
-    suspend fun allForwardedHostPorts(): Set<Int> =
-        AdbParser.parseForwardList(adbOrThrow("forward", "--list")).map { it.second }.toSet()
+    suspend fun allForwardedHostPorts(): Set<Int> = forwards().mapNotNull { it.hostPort }.toSet()
+
+    private suspend fun forwards() = AdbParser.parseForwardList(adbOrThrow("forward", "--list"))
 
     suspend fun forward(device: AdbDevice, localPort: Int, remotePort: Int, mode: ForwardMode) {
         when {

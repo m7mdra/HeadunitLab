@@ -136,8 +136,8 @@ class TilingAndUsbTest {
     fun usbTransportReplacesAdbFlag() {
         val launcher = DhuLauncher({ "/x/desktop-head-unit" }, Files.createTempDirectory("g").toFile())
         val p = HeadunitProfile(name = "usb", transport = Transport.USB)
-        assertEquals(listOf("--usb=R9AMC1BF8VJ"), launcher.buildArgs(p, null, "R9AMC1BF8VJ", null, usb = true))
-        assertEquals(listOf("--adb=5278"), launcher.buildArgs(p, 5278, "R9AMC1BF8VJ", null, usb = false))
+        assertEquals(listOf("--usb=R58M12ABCDE"), launcher.buildArgs(p, null, "R58M12ABCDE", null, usb = true))
+        assertEquals(listOf("--adb=5278"), launcher.buildArgs(p, 5278, "R58M12ABCDE", null, usb = false))
     }
 }
 
@@ -232,9 +232,9 @@ class WirelessDeviceTest {
     @Test
     fun detectsWirelessSerials() {
         val dev = { s: String -> com.headunitlab.model.AdbDevice(s, com.headunitlab.model.AdbState.DEVICE) }
-        assertTrue(dev("192.168.100.160:39923").isWireless)
-        assertTrue(dev("adb-R9AMC1BF8VJ-Xyz12a._adb-tls-connect._tcp").isWireless)
-        assertFalse(dev("R9AMC1BF8VJ").isWireless)
+        assertTrue(dev("192.0.2.10:39923").isWireless)
+        assertTrue(dev("adb-R58M12ABCDE-Xyz12a._adb-tls-connect._tcp").isWireless)
+        assertFalse(dev("R58M12ABCDE").isWireless)
         assertFalse(dev("emulator-5554").isWireless)
     }
 }

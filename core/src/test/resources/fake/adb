@@ -1,6 +1,6 @@
 #!/bin/bash
 # Stand-in adb. Its state and settings are files next to this script:
-#   devices       serials, one per line (optionally followed by a state)
+#   devices       serials, one per line (optionally a tab and a state)
 #   forwards      what `adb forward --list` prints
 #   server-off    if present, no head unit server is listening
 #   delay-NAME    seconds to wait in: devices, shell, forward, geo
@@ -20,7 +20,7 @@ serial=""; if [ "$1" = -s ]; then serial="$2"; shift 2; fi
 case "$1 $2" in
   "devices -l")
     pause devices; echo "List of devices attached"
-    while read -r name state; do echo "$name ${state:-device} product:p model:Model_$name device:d transport_id:1"; done < "$D/devices" ;;
+    while IFS=$'\t' read -r name state; do echo "$name ${state:-device} product:p model:Model_$name device:d transport_id:1"; done < "$D/devices" ;;
   "forward --list") cat "$D/forwards" ;;
   "forward --remove") locked remove "$3" ;;
   "forward --no-rebind") pause forward; locked add keep "$3" "$4" ;;

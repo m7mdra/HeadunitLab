@@ -337,7 +337,7 @@ class DeviceManager(
         for (d in list) {
             if (!d.state.isUsable || d.serial !in state.autoStart || d.serial in userStopped) continue
             val profile = state.profileFor(d.serial)
-            val usb = profile.transport == Transport.USB && !d.isEmulator
+            val usb = usesUsb(profile, d)
             if (!usb && serverStatus.value[d.serial] != ServerStatus.RUNNING) continue
             val skip = sessionsLock.withLock { d.serial in active || d.serial in starting }
             if (skip) continue
@@ -422,6 +422,10 @@ class DeviceManager(
 
     // ================================================================ DHU sessions
 
+    /** USB (AOA) needs a phone on a cable; everything else goes through adb, whatever the profile says. */
+    private fun usesUsb(profile: HeadunitProfile, device: AdbDevice) =
+        profile.transport == Transport.USB && !device.isEmulator && !device.isWireless
+
     fun start(serial: String) {
         scope.launch { startSession(serial, manual = true) }
     }
@@ -476,9 +480,9 @@ class DeviceManager(
             if (!embedded && !File(resolvedDhuPath()).canExecute()) {
                 return fail(serial, "Desktop Head Unit not found. Install it via SDK Manager → SDK Tools → Android Auto Desktop Head Unit, or set its path in Settings.")
             }
-            val usb = baseProfile.transport == Transport.USB && !device.isEmulator
-            if (baseProfile.transport == Transport.USB && device.isEmulator) {
-                log(serial, "USB transport isn't possible for emulators — using adb")
+            val usb = usesUsb(baseProfile, device)
+            if (baseProfile.transport == Transport.USB && !usb) {
+                log(serial, "USB transport isn't possible for ${if (device.isEmulator) "emulators" else "a device on Wi-Fi"}, using adb")
             }
 
             if (embedded) {
