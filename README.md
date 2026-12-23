@@ -125,7 +125,8 @@ formula, whose runtime can crash once bundled (JetBrains/compose-multiplatform#3
 ## Releases (GitHub Actions)
 `.github/workflows/installers.yml` runs the tests, then builds on GitHub's runners with Corretto 21: `.dmg`
 (macOS, Apple Silicon), `.msi` (Windows), `.deb` (Linux) and the core `.zip`.
-- Every push to `main`: download the files from the run's *Artifacts*.
+- Every push to `main`: download the files from the run's *Artifacts*. Their version counts on from the latest
+  release: 14 commits after 1.2.0 it is 1.2.14.
 - **Publish a release** — on GitHub: *Actions → Installers → Run workflow*, enter a version such as `1.3.0`.
   It builds everything, creates tag `v1.3.0` on that commit and publishes the release with all files,
   `SHA256SUMS`, `install.sh` and the notes from `docs/releases/v1.3.0.md` (write that file first; without it,
