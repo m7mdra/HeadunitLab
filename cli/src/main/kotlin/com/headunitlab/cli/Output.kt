@@ -41,6 +41,7 @@ object Output {
     fun list(key: String): (JsonObject) -> Unit = { o -> strings(o, key).forEach(::println) }
 
     fun status(o: JsonObject) {
+        o.s("configError")?.let { println("! $it") }
         o.s("adbError")?.let { println("! $it") }
         val devices = o.a("devices")
         if (devices.isEmpty()) { println("No devices."); return }

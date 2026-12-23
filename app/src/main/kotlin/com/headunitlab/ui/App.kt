@@ -70,8 +70,10 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
                 onPair = { showPair = true },
             )
 
+            var configProblem by remember { mutableStateOf(manager.configProblem) }
+            configProblem?.let { ErrorBanner(it, action = "Dismiss") { configProblem = null } }
             AnimatedVisibility(adbError != null) {
-                adbError?.let { ErrorBanner(it, onOpenSettings = { showSettings = true }) }
+                adbError?.let { ErrorBanner(it, action = "Set adb path") { showSettings = true } }
             }
 
             val selectedRow = rows.firstOrNull { it.device.serial == selectedSerial }
@@ -213,7 +215,7 @@ private fun AppMenu(onProfiles: () -> Unit, onSettings: () -> Unit) {
 }
 
 @Composable
-private fun ErrorBanner(message: String, onOpenSettings: () -> Unit) {
+private fun ErrorBanner(message: String, action: String, onAction: () -> Unit) {
     val danger = HeadunitTheme.status.danger
     Row(
         Modifier
@@ -228,8 +230,8 @@ private fun ErrorBanner(message: String, onOpenSettings: () -> Unit) {
         Icon(Icons.Default.ErrorOutline, null, tint = danger.fg, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Text(message, Modifier.weight(1f), color = danger.fg, style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = onOpenSettings, colors = ButtonDefaults.textButtonColors(contentColor = danger.fg)) {
-            Text("Set adb path")
+        TextButton(onClick = onAction, colors = ButtonDefaults.textButtonColors(contentColor = danger.fg)) {
+            Text(action)
         }
     }
 }

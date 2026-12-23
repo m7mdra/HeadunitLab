@@ -206,6 +206,8 @@ Settings, profiles and device assignments are one JSON file. At startup the firs
 4. the per-user file (below)
 
 Changes made in the app are saved back to that file, so it can be committed and shared with your team.
+If the file can't be read (e.g. a typo after editing it by hand), the app says so, starts with defaults and copies
+the file to `<name>.bad-<time>` before it saves anything.
 Settings → *Configuration file* shows which file is in use, can **Export…** the current setup, and can
 **Import profiles…** from another file. Unset options are left out, so the file stays small.
 See [`docs/headunit-lab.example.json`](docs/headunit-lab.example.json).

@@ -8,6 +8,8 @@ import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 /**
@@ -25,14 +27,39 @@ class StateStore(val file: File = defaultFile(), val source: Source = Source.DEF
         DEFAULT("per-user default"),
     }
 
-    fun load(): PersistedState = runCatching {
-        if (file.exists()) json.decodeFromString<PersistedState>(file.readText()) else PersistedState()
-    }.getOrElse {
-        System.err.println("HeadunitManager: could not read ${file.path}: ${it.message}; using defaults")
-        PersistedState()
+    /** Why the last [load] fell back to defaults, for the user; null if the file was fine or doesn't exist yet. */
+    @Volatile var loadProblem: String? = null
+        private set
+
+    /** Set while [file] holds something we couldn't read: it is copied aside before the first save. */
+    private var unreadable = false
+
+    fun load(): PersistedState {
+        loadProblem = null
+        unreadable = false
+        if (!file.exists()) return PersistedState()
+        return runCatching { read(file) }.getOrElse {
+            unreadable = true
+            loadProblem = "Couldn't read ${file.path}, so defaults are in use: ${it.message?.lineSequence()?.first() ?: it::class.simpleName}. " +
+                "The file is copied to ${file.name}.bad-<time> before anything is saved."
+            PersistedState()
+        }
     }
 
-    fun save(state: PersistedState) = write(file, state)
+    /** Saves [state] to [file]. Returns the copy made of a file [load] couldn't read, if any. */
+    fun save(state: PersistedState): File? {
+        // If the copy fails this throws, and the original stays as it is.
+        val kept = if (unreadable && file.exists()) keepCopy() else null
+        write(file, state)
+        unreadable = false
+        return kept
+    }
+
+    private fun keepCopy(): File {
+        val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+        val real = file.canonicalFile
+        return File(real.parentFile, "${file.name}.bad-$time").also { Files.copy(real.toPath(), it.toPath(), StandardCopyOption.REPLACE_EXISTING) }
+    }
 
     /** Writes [state] to any file, e.g. to share a setup with the team. */
     fun export(state: PersistedState, target: File) = write(target, state)
@@ -71,6 +98,8 @@ class StateStore(val file: File = defaultFile(), val source: Source = Source.DEF
         private val json = Json {
             prettyPrint = true
             ignoreUnknownKeys = true
+            // An enum value from a newer version falls back to that field's default instead of failing the file.
+            coerceInputValues = true
             encodeDefaults = false
             explicitNulls = false
         }

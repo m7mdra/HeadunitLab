@@ -87,6 +87,9 @@ class DeviceManager(
     val settings: StateFlow<AppSettings> = persisted.mapState { it.settings }
     val profiles: StateFlow<List<HeadunitProfile>> = persisted.mapState { it.profiles }
 
+    /** Set when the config file couldn't be read at startup and defaults are in use. */
+    val configProblem: String? = store.loadProblem
+
     private val devices = MutableStateFlow<List<AdbDevice>>(emptyList())
     private val serverStatus = MutableStateFlow<Map<String, ServerStatus>>(emptyMap())
     private val sessionStatus = MutableStateFlow<Map<String, SessionStatus>>(emptyMap())
@@ -229,6 +232,7 @@ class DeviceManager(
     fun startPolling() {
         scope.launch {
             log(GLOBAL_LOG, "Config: ${store.file.absolutePath} (${store.source.label})")
+            configProblem?.let { log(GLOBAL_LOG, "ERROR: $it") }
             log(GLOBAL_LOG, "adb: ${resolvedAdbPath()}")
             log(GLOBAL_LOG, "DHU: ${resolvedDhuPath()}")
             val mirror = resolvedMirrorPath()
@@ -1027,7 +1031,10 @@ class DeviceManager(
         val state = persisted.value
         if (state === savedState) return@synchronized
         runCatching { store.save(state) }
-            .onSuccess { savedState = state }
+            .onSuccess { kept ->
+                savedState = state
+                if (kept != null) notify(GLOBAL_LOG, "The configuration that couldn't be read was kept as ${kept.path}")
+            }
             .onFailure { notify(GLOBAL_LOG, "Couldn't save the configuration to ${store.file.path}: ${it.message ?: it::class.simpleName}") }
     }
 
