@@ -30,6 +30,7 @@ import com.headunitlab.dhu.DhuIni
 import com.headunitlab.model.DhuConfig
 import com.headunitlab.model.ForwardMode
 import com.headunitlab.model.HeadunitProfile
+import com.headunitlab.model.PersistedState
 import com.headunitlab.ui.theme.HeadunitTheme
 import com.headunitlab.ui.theme.MonoSmall
 import java.io.File
@@ -47,19 +48,38 @@ fun HeadunitProfile.summary(): String {
     return (listOfNotNull(base) + parts).joinToString(" · ").ifBlank { "DHU defaults" }
 }
 
+/** Names of the devices assigned to a profile: the alias, or the serial without one. */
+internal fun PersistedState.devicesUsing(profileId: String): List<String> =
+    assignments.filterValues { it == profileId }.keys.map { aliases[it] ?: it }
+
+private fun HeadunitProfile.isValid(): Boolean =
+    name.isNotBlank() && preferredLocalPort in 1024..65535 && remotePort in 1..65535
+
 @Composable
 fun ProfilesDialog(
     profiles: List<HeadunitProfile>,
     onSave: (HeadunitProfile) -> Unit,
     onDelete: (String) -> Unit,
+    /** Names of the devices assigned to a profile id. */
+    devicesUsing: (String) -> List<String>,
     previewCommand: (HeadunitProfile) -> String,
     onDismiss: () -> Unit,
+    /** Asks for a file with the given title; null when cancelled. */
+    chooseFile: (String) -> String? = ::pickFile,
 ) {
     var selectedId by remember { mutableStateOf(profiles.first().id) }
     val selected = profiles.firstOrNull { it.id == selectedId } ?: profiles.first()
+    var draft by remember(selected.id) { mutableStateOf(selected) }
+    val dirty = draft != selected
+    var pendingLeave by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    /** Runs [action], which drops the draft; asks first when there is something to lose. */
+    fun leave(action: () -> Unit) { if (dirty) pendingLeave = action else action() }
+    fun add(p: HeadunitProfile) { onSave(p); selectedId = p.id }
+
+    Dialog(onDismissRequest = { leave(onDismiss) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             color = colors.surfaceContainer,
@@ -87,7 +107,7 @@ fun ProfilesDialog(
                             Column(
                                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium)
                                     .background(if (sel) colors.primaryContainer else Color.Transparent)
-                                    .clickable { selectedId = p.id }
+                                    .clickable { if (!sel) leave { selectedId = p.id } }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
                             ) {
                                 Text(p.name, style = MaterialTheme.typography.titleSmall,
@@ -99,15 +119,14 @@ fun ProfilesDialog(
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(
-                        onClick = { val p = HeadunitProfile(name = "New profile"); onSave(p); selectedId = p.id },
+                        onClick = { leave { add(HeadunitProfile(name = "New profile")) } },
                         shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth(),
                     ) { Icon(Icons.Default.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("New profile") }
                     Spacer(Modifier.height(6.dp))
                     OutlinedButton(
-                        onClick = {
-                            val p = selected.copy(id = UUID.randomUUID().toString(), name = "${selected.name} copy")
-                            onSave(p); selectedId = p.id
-                        },
+                        // Unsaved edits move to the copy; the original keeps its saved values.
+                        onClick = { add(draft.copy(id = UUID.randomUUID().toString(), name = "${draft.name} copy")) },
+                        enabled = !dirty || draft.isValid(),
                         shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth(),
                     ) { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Duplicate") }
                 }
@@ -115,13 +134,17 @@ fun ProfilesDialog(
                 // ---------------------------------------------------------------- editor
                 key(selected.id) {
                     ProfileEditor(
-                        profile = selected,
-                        onSave = onSave,
+                        draft = draft,
+                        dirty = dirty,
+                        onChange = { draft = it },
+                        onRevert = { draft = selected },
+                        onSave = { onSave(draft) },
                         onDelete = if (selected.id == HeadunitProfile.DEFAULT_ID) null else {
-                            { onDelete(selected.id); selectedId = HeadunitProfile.DEFAULT_ID }
+                            { confirmDelete = true }
                         },
                         previewCommand = previewCommand,
-                        onClose = onDismiss,
+                        chooseFile = chooseFile,
+                        onClose = { leave(onDismiss) },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
@@ -129,6 +152,64 @@ fun ProfilesDialog(
             }
         }
     }
+
+    pendingLeave?.let { action ->
+        UnsavedChangesDialog(
+            name = selected.name,
+            canSave = draft.isValid(),
+            onSave = { pendingLeave = null; onSave(draft); action() },
+            onDiscard = { pendingLeave = null; action() },
+            onCancel = { pendingLeave = null },
+        )
+    }
+    if (confirmDelete) {
+        DeleteProfileDialog(
+            name = selected.name,
+            devices = devicesUsing(selected.id),
+            fallback = profiles.firstOrNull { it.id == HeadunitProfile.DEFAULT_ID }?.name ?: "Default",
+            onDelete = { confirmDelete = false; onDelete(selected.id); selectedId = HeadunitProfile.DEFAULT_ID },
+            onCancel = { confirmDelete = false },
+        )
+    }
+}
+
+@Composable
+private fun UnsavedChangesDialog(name: String, canSave: Boolean, onSave: () -> Unit, onDiscard: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text("Unsaved changes") },
+        text = {
+            Text(
+                if (canSave) "Save your changes to \"$name\" first?"
+                else "Your changes to \"$name\" can't be saved yet: the profile needs a name and valid ports.",
+            )
+        },
+        confirmButton = { Button(onClick = onSave, enabled = canSave, shape = MaterialTheme.shapes.small) { Text("Save") } },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text("Cancel") }
+            TextButton(onClick = onDiscard) { Text("Discard", color = HeadunitTheme.status.danger.fg) }
+        },
+    )
+}
+
+@Composable
+private fun DeleteProfileDialog(name: String, devices: List<String>, fallback: String, onDelete: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text("Delete \"$name\"?") },
+        text = {
+            Text(
+                if (devices.isEmpty()) "No device uses this profile. This can't be undone."
+                else "Devices that will use \"$fallback\" instead: ${devices.joinToString()}. This can't be undone.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onDelete) { Text("Delete", color = HeadunitTheme.status.danger.fg) }
+        },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancel") } },
+    )
 }
 
 private enum class EditorTab(val title: String) {
@@ -139,24 +220,25 @@ private enum class EditorTab(val title: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProfileEditor(
-    profile: HeadunitProfile,
-    onSave: (HeadunitProfile) -> Unit,
+    draft: HeadunitProfile,
+    dirty: Boolean,
+    onChange: (HeadunitProfile) -> Unit,
+    onRevert: () -> Unit,
+    onSave: () -> Unit,
     onDelete: (() -> Unit)?,
     previewCommand: (HeadunitProfile) -> String,
+    chooseFile: (String) -> String?,
     onClose: () -> Unit,
     modifier: Modifier,
 ) {
-    var draft by remember { mutableStateOf(profile) }
     var tab by remember { mutableStateOf(EditorTab.GENERAL) }
-    val dirty = draft != profile
-    val valid = draft.name.isNotBlank() && draft.preferredLocalPort in 1024..65535 && draft.remotePort in 1..65535
-    fun dhu(f: (DhuConfig) -> DhuConfig) { draft = draft.copy(dhu = f(draft.dhu)) }
+    fun dhu(f: (DhuConfig) -> DhuConfig) = onChange(draft.copy(dhu = f(draft.dhu)))
 
     Column(modifier) {
         // header
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                draft.name, { draft = draft.copy(name = it) },
+                draft.name, { onChange(draft.copy(name = it)) },
                 label = { Text("Profile name") }, singleLine = true, shape = MaterialTheme.shapes.small,
                 modifier = Modifier.weight(1f),
             )
@@ -164,8 +246,8 @@ private fun ProfileEditor(
             if (onDelete != null) {
                 IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete profile", tint = HeadunitTheme.status.danger.fg) }
             }
-            TextButton(onClick = { draft = profile }, enabled = dirty) { Text("Revert") }
-            Button(onClick = { onSave(draft) }, enabled = dirty && valid, shape = MaterialTheme.shapes.small) { Text("Save") }
+            TextButton(onClick = onRevert, enabled = dirty) { Text("Revert") }
+            Button(onClick = onSave, enabled = dirty && draft.isValid(), shape = MaterialTheme.shapes.small) { Text("Save") }
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close") }
         }
 
@@ -186,7 +268,7 @@ private fun ProfileEditor(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             when (tab) {
-                EditorTab.GENERAL -> GeneralTab(draft) { draft = it }
+                EditorTab.GENERAL -> GeneralTab(draft, chooseFile, onChange)
                 EditorTab.DISPLAY -> DisplayTab(draft.dhu, ::dhu)
                 EditorTab.INPUT -> InputTab(draft.dhu, ::dhu)
                 EditorTab.WINDOWS -> WindowsTab(draft.dhu, ::dhu)
@@ -213,7 +295,8 @@ private fun ProfileEditor(
 // ==================================================================== tabs
 
 @Composable
-private fun GeneralTab(p: HeadunitProfile, update: (HeadunitProfile) -> Unit) {
+private fun GeneralTab(p: HeadunitProfile, chooseFile: (String) -> String?, update: (HeadunitProfile) -> Unit) {
+    var importError by remember { mutableStateOf<String?>(null) }
     Section("Base configuration", "Optional .ini loaded first (read only). Values set in the other tabs override it.") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -222,16 +305,16 @@ private fun GeneralTab(p: HeadunitProfile, update: (HeadunitProfile) -> Unit) {
                 placeholder = { Text("e.g. config/default_720p.ini (relative to the DHU folder)") },
                 singleLine = true, shape = MaterialTheme.shapes.small, modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { pickFile("Choose base DHU config")?.let { update(p.copy(configPath = it)) } }) {
+            IconButton(onClick = { chooseFile("Choose base DHU config")?.let { update(p.copy(configPath = it)) } }) {
                 Icon(Icons.Default.FolderOpen, "Browse")
             }
         }
         OutlinedButton(
             onClick = {
-                pickFile("Import DHU .ini into this profile")?.let { path ->
-                    runCatching { DhuIni.parse(File(path).readText()) }.getOrNull()?.let { parsed ->
-                        update(p.copy(dhu = parsed.copy(alwaysOnTop = p.dhu.alwaysOnTop)))
-                    }
+                chooseFile("Import DHU .ini into this profile")?.let { path ->
+                    runCatching { DhuIni.parse(File(path).readText()) }
+                        .onSuccess { update(p.copy(dhu = it.copy(alwaysOnTop = p.dhu.alwaysOnTop))); importError = null }
+                        .onFailure { importError = "Couldn't import ${File(path).name}: ${it.message ?: it::class.simpleName}" }
                 }
             },
             shape = MaterialTheme.shapes.small,
@@ -239,6 +322,7 @@ private fun GeneralTab(p: HeadunitProfile, update: (HeadunitProfile) -> Unit) {
             Icon(Icons.Outlined.FileOpen, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
             Text("Import .ini into profile fields")
         }
+        importError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = HeadunitTheme.status.danger.fg) }
     }
 
     Section(
