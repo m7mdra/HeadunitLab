@@ -90,6 +90,8 @@ class EngineHost(
 
         /** Blocking headless run: `Headunit Lab --headless` and `hlab engine run`. */
         fun runHeadless(args: Array<String>) {
+            // macOS: asking for the screen size would otherwise turn this process into an app that takes the focus.
+            System.setProperty("apple.awt.UIElement", "true")
             val lock = lockForHeadless()
             if (lock == null) {
                 System.err.println("An engine is already running" + (ControlFile.live()?.let { " (pid ${it.pid}, ${it.mode})" } ?: "") + ".")
