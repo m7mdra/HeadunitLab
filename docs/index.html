@@ -534,9 +534,9 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
         <div class="feat"><div class="ico g1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="7" height="14" rx="1.5"/><rect x="11" y="5" width="11" height="14" rx="1.5"/></svg></div>
           <h4>Session windows</h4><p>Each head unit gets a controls window docked beside it. Move the controls and DHU moves with them (macOS needs the Accessibility permission; Linux uses <code>xdotool</code>).</p></div>
         <div class="feat"><div class="ico g3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg></div>
-          <h4>Embedded display</h4><p>DHU runs in a small Linux container (Docker Desktop or OrbStack) and shows inside the session window. About one CPU core per head unit; no audio.</p></div>
+          <h4>Embedded display</h4><p>DHU runs in a small Linux container (Docker Desktop, OrbStack, or Docker Engine on Linux, but not rootless) and shows inside the session window. About one CPU core per head unit; no audio.</p></div>
         <div class="feat"><div class="ico g1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></div>
-          <h4>Auto-start</h4><p>DHU starts when the device connects and its server is up, and restarts after a crash, up to 3 tries a minute.</p></div>
+          <h4>Auto-start</h4><p>DHU starts when the device connects and its server is up, and restarts after a crash. After 3 failed tries in a minute it stops until you start it yourself or reconnect the device.</p></div>
         <div class="feat"><div class="ico g2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M2 12h3M19 12h3"/></svg></div>
           <h4>Screen mirroring</h4><p>With a working <code>scrcpy</code> installed, each device gets a Mirror button.</p></div>
         <div class="feat"><div class="ico g3"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></svg></div>
@@ -712,7 +712,7 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
         <div class="notes">
           <h4>Before you start</h4>
           <ul>
-            <li><code>adb</code>, and either the Desktop Head Unit (Android SDK → SDK Tools → Android Auto Desktop Head Unit) or Docker Desktop / OrbStack for the embedded display.</li>
+            <li><code>adb</code>, and either the Desktop Head Unit (Android SDK → SDK Tools → Android Auto Desktop Head Unit) or, for the embedded display, Docker Desktop, OrbStack or Docker Engine on Linux (not rootless).</li>
             <li>Android Auto on each phone, with developer mode on: in Android Auto, tap <em>Version</em> 10 times.</li>
           </ul>
           <h4>Good to know</h4>
