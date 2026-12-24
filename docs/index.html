@@ -313,7 +313,7 @@ footer .legal { flex-basis: 100%; font-size: 13px; }
 
 <header class="product"><div class="wrap">
   <a class="brand" href="#top"><img src="assets/icon.svg" alt="" width="30" height="30">Headunit Lab</a>
-  <span class="tag" data-version>v1.2.0</span>
+  <span class="tag" data-version>v1.3.0</span>
   <nav aria-label="Page">
     <a href="#products">App &amp; CLI</a>
     <a class="extra" href="#features">Features</a>
@@ -676,25 +676,25 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
         <a class="dl" data-asset="mac" href="https://github.com/m7mdra/HeadunitLab/releases/latest">
           <span class="os"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.4 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.9-3-.8c-1.6 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.4 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7c1.3 0 2.1-1.1 2.8-2.3.9-1.3 1.3-2.6 1.3-2.6s-2.5-1-2.5-3.8zM14.1 5.8c.6-.8 1.1-1.8 1-2.8-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.7-1 2.7 1 .1 2-.5 2.7-1.3z"/></svg>macOS</span>
           <span class="what">Apple Silicon · the app, engine included</span>
-          <span class="file" data-file>Headunit.Lab-1.2.0.dmg</span>
+          <span class="file" data-file>Headunit.Lab-1.3.0.dmg</span>
           <span class="size" data-size></span>
           <span class="go">Download →</span></a>
         <a class="dl" data-asset="linux" href="https://github.com/m7mdra/HeadunitLab/releases/latest">
           <span class="os"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l5 5-5 5M12 18h7"/></svg>Linux</span>
           <span class="what">x86_64, Debian / Ubuntu · the app</span>
-          <span class="file" data-file>headunit-lab_1.2.0_amd64.deb</span>
+          <span class="file" data-file>headunit-lab_1.3.0_amd64.deb</span>
           <span class="size" data-size></span>
           <span class="go">Download →</span></a>
         <a class="dl" data-asset="win" href="https://github.com/m7mdra/HeadunitLab/releases/latest">
           <span class="os"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.5l7.5-1v7H3zM11.5 4.3L21 3v8.5h-9.5zM3 12.5h7.5v7L3 18.5zM11.5 12.5H21V21l-9.5-1.3z"/></svg>Windows</span>
           <span class="what">Installer · the app, engine included</span>
-          <span class="file" data-file>Headunit.Lab-1.2.0.msi</span>
+          <span class="file" data-file>Headunit.Lab-1.3.0.msi</span>
           <span class="size" data-size></span>
           <span class="go">Download →</span></a>
         <a class="dl" data-asset="core" href="https://github.com/m7mdra/HeadunitLab/releases/latest">
           <span class="os"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/></svg>Core · hlab</span>
           <span class="what">macOS, Linux, Windows · engine and CLI, no window · Java 17+</span>
-          <span class="file" data-file>headunit-lab-core-1.2.0.zip</span>
+          <span class="file" data-file>headunit-lab-core-1.3.0.zip</span>
           <span class="size" data-size></span>
           <span class="go">Download →</span></a>
       </div>
@@ -747,7 +747,7 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
 </main>
 
 <footer><div class="wrap">
-  <span><strong>Headunit Lab</strong> <span data-version>v1.2.0</span></span>
+  <span><strong>Headunit Lab</strong> <span data-version>v1.3.0</span></span>
   <nav aria-label="Footer">
     <a href="https://github.com/m7mdra/HeadunitLab#readme">Documentation</a>
     <a href="https://github.com/m7mdra/HeadunitLab/releases">Releases</a>
@@ -846,7 +846,7 @@ const RELEASE_CACHE = "hlab-release";
 async function latestRelease() {
   try {
     const cached = JSON.parse(localStorage.getItem(RELEASE_CACHE));
-    if (cached && Date.now() - cached.at < 3600000) return cached.release;
+    if (cached && Date.now() - cached.at < 300000) return cached.release;
   } catch (e) {}
   const response = await fetch("https://api.github.com/repos/m7mdra/HeadunitLab/releases/latest", { headers: { Accept: "application/vnd.github+json" } });
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
