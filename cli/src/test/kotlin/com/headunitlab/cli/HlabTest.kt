@@ -7,6 +7,9 @@ import com.headunitlab.control.ControlInfo
 import com.headunitlab.control.ControlServer
 import com.headunitlab.control.RpcException
 import com.headunitlab.control.RpcRequest
+import com.headunitlab.platform.Os
+import com.headunitlab.update.Installation
+import com.headunitlab.update.Releases
 import com.headunitlab.update.UpdateChecker
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
@@ -15,9 +18,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.PrintStream
-import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -33,8 +36,8 @@ class HlabTest {
         reply(it)
     }
 
-    private var latestRelease: () -> String = { "1.3.0" }
-    private val updates = UpdateChecker("1.3.0", Files.createTempDirectory("hlab-update").toFile()) { latestRelease() }
+    /** No test may reach GitHub or the real installation. */
+    private fun update() = Update(Installation(File("/nowhere"), Os.LINUX, linuxApp = File("/nowhere")), UpdateChecker("1.3.0", File("/nowhere")) { throw IOException("offline") }, Releases("http://127.0.0.1:1"))
 
     private fun result(serial: String, ok: Boolean, message: String) = buildJsonObject {
         put("ok", ok)
@@ -53,7 +56,7 @@ class HlabTest {
         val out = ByteArrayOutputStream()
         val (oldOut, oldErr) = System.out to System.err
         System.setOut(PrintStream(out, true)); System.setErr(PrintStream(out, true))
-        val code = try { cli(updates).parse(args.toList()); 0 } catch (e: CliktError) { e.message?.let(System.err::println); e.statusCode }
+        val code = try { cli(update()).parse(args.toList()); 0 } catch (e: CliktError) { e.message?.let(System.err::println); e.statusCode }
         finally { System.setOut(oldOut); System.setErr(oldErr) }
         return code to out.toString().trim()
     }
@@ -119,25 +122,5 @@ class HlabTest {
         reply = { buildJsonObject { put("samples", buildJsonArray { add(JsonPrimitive("navhome")) }) } }
         assertEquals("navhome", hlab("mic", "--list").second)
         assertEquals(true, hlab("--json", "mic", "--list").second.startsWith("{"))
-    }
-
-    @Test
-    fun updateTellsHowToGetANewerRelease() {
-        assertEquals(0 to "hlab 1.3.0 is the latest version.", hlab("update"))
-        latestRelease = { "1.4.0" }
-        val (code, out) = hlab("update")
-        assertEquals(0, code)
-        assertEquals("Headunit Lab 1.4.0 is available (hlab is 1.3.0).", out.lines().first())
-        assertEquals(true, "install.sh | sh -s -- --core" in out && "/releases/tag/v1.4.0" in out, out)
-        assertEquals(true, "\"available\": true" in hlab("--json", "update").second)
-        latestRelease = { throw IOException("offline") }
-        assertEquals(1 to "error: Couldn't check for a new version: offline", hlab("update"))
-        assertEquals(0, requests.size, "works without an engine")
-    }
-
-    @Test
-    fun statusMentionsANewerRelease() {
-        reply = { buildJsonObject { put("devices", buildJsonArray {}); put("update", buildJsonObject { put("current", "1.3.0"); put("latest", "1.4.0") }) } }
-        assertEquals(0 to "! Headunit Lab 1.4.0 is available (this is 1.3.0). See: hlab update\nNo devices.", hlab("status"))
     }
 }

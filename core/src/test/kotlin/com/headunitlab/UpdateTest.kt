@@ -1,6 +1,7 @@
 package com.headunitlab
 
 import com.headunitlab.platform.Os
+import com.headunitlab.update.Installation
 import com.headunitlab.update.Releases
 import com.headunitlab.update.UpdateChecker
 import com.sun.net.httpserver.HttpServer
@@ -13,42 +14,56 @@ import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.URI
 import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.HexFormat
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class ReleasesTest {
-    /** Serves [redirects] (path to target) and 200 for any other path. */
-    private fun withServer(vararg redirects: Pair<String, String>, test: (String) -> Unit) {
-        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
-        val base = "http://127.0.0.1:${server.address.port}"
-        server.createContext("/") { ex ->
-            val target = redirects.toMap()[ex.requestURI.path]
-            if (target != null) ex.responseHeaders.add("Location", base + target)
-            ex.sendResponseHeaders(if (target != null) 302 else 200, -1)
-            ex.close()
-        }
-        server.start()
-        try { test(base) } finally { server.stop(0) }
+/** Stands in for the repository on GitHub: [redirects] by path, and the [files] of release 1.4.0. */
+private fun withReleases(files: Map<String, String> = emptyMap(), redirects: Map<String, String> = emptyMap(), sums: String? = null, test: (Releases, String) -> Unit) {
+    val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+    val base = "http://127.0.0.1:${server.address.port}"
+    val checksums = sums ?: files.entries.joinToString("") { (name, text) -> "${sha256(text)}  $name\n" }
+    server.createContext("/") { ex ->
+        val path = ex.requestURI.path
+        val target = redirects[path]
+        val file = (files + ("SHA256SUMS" to checksums))[path.removePrefix("/releases/download/v1.4.0/")]?.toByteArray()
+        if (target != null) ex.responseHeaders.add("Location", base + target)
+        val code = if (target != null) 302 else if (file == null && "/download/" in path) 404 else 200
+        ex.sendResponseHeaders(code, if (code == 200 && file != null) file.size.toLong() else -1)
+        if (code == 200 && file != null) ex.responseBody.write(file)
+        ex.close()
     }
+    server.start()
+    try { test(Releases(base), base) } finally { server.stop(0) }
+}
+
+private fun sha256(text: String) = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray()))
+
+class ReleasesTest {
+    private val dir = Files.createTempDirectory("hlab-download").toFile()
 
     @Test
     fun readsTheVersionFromTheTagItIsSentTo() =
-        withServer("/releases/latest" to "/releases/tag/v1.4.0") { assertEquals("1.4.0", Releases.latestVersion(URI("$it/releases/latest"))) }
+        withReleases(redirects = mapOf("/releases/latest" to "/releases/tag/v1.4.0")) { releases, _ -> assertEquals("1.4.0", releases.latestVersion()) }
 
     @Test
     fun followsARenamedRepository() =
-        withServer("/old/releases/latest" to "/new/releases/latest", "/new/releases/latest" to "/new/releases/tag/v2.0.10") {
-            assertEquals("2.0.10", Releases.latestVersion(URI("$it/old/releases/latest")))
+        withReleases(redirects = mapOf("/old/releases/latest" to "/new/releases/latest", "/new/releases/latest" to "/new/releases/tag/v2.0.10")) { _, base ->
+            assertEquals("2.0.10", Releases("$base/old").latestVersion())
         }
 
     @Test
     fun aRepositoryWithoutReleasesIsAnError() =
-        withServer("/releases/latest" to "/releases") { base -> assertFailsWith<IOException> { Releases.latestVersion(URI("$base/releases/latest")) } }
+        withReleases(redirects = mapOf("/releases/latest" to "/releases")) { releases, _ -> assertFailsWith<IOException> { releases.latestVersion() } }
+
+    @Test
+    fun aRedirectToNowhereIsAnIoError() =
+        withReleases(redirects = mapOf("/releases/latest" to "/a b")) { releases, _ -> assertFailsWith<IOException> { releases.latestVersion() } }
 
     @Test
     fun comparesVersionsByNumber() {
@@ -60,9 +75,83 @@ class ReleasesTest {
     }
 
     @Test
-    fun thereIsNoInstallCommandForWindows() {
-        assertNull(Releases.installCommand("--gui", Os.WINDOWS))
-        assertTrue(Releases.installCommand("--gui", Os.MAC)!!.endsWith("/releases/latest/download/install.sh | sh -s -- --gui"))
+    fun downloadsOnlyWhatIsWanted() = withReleases(mapOf("a.zip" to "a", "b.zip" to "bb", "c.dmg" to "c")) { releases, _ ->
+        val progress = mutableListOf<Double>()
+        assertEquals(listOf("a.zip", "b.zip"), releases.download("1.4.0", dir, { progress += it }) { it.endsWith(".zip") }.map { it.name })
+        assertEquals("bb", File(dir, "b.zip").readText())
+        assertEquals(setOf("SHA256SUMS", "a.zip", "b.zip"), dir.list()!!.toSet())
+        assertEquals(1.0, progress.last())
+        assertEquals(progress.sorted(), progress)
+    }
+
+    @Test
+    fun refusesFilesThatDoNotMatchTheirChecksumOrAreMissing() {
+        withReleases(mapOf("a.zip" to "a"), sums = "${sha256("other")}  a.zip\n") { releases, _ ->
+            assertTrue("checksum" in assertFailsWith<IOException> { releases.download("1.4.0", dir) { true } }.message!!)
+        }
+        withReleases(sums = "${sha256("a")}  a.zip\n") { releases, _ ->
+            assertEquals("a.zip: HTTP 404", assertFailsWith<IOException> { releases.download("1.4.0", dir) { true } }.message)
+        }
+        withReleases { releases, _ -> assertFailsWith<IOException> { releases.download("9.9.9", dir) { true } } }
+    }
+}
+
+class InstallationTest {
+    private val home = Files.createTempDirectory("hlab-home").toRealPath().toFile()
+    private val applications = File(home, "apps").apply { mkdirs() }
+
+    private fun installation(os: Os) = Installation(home, os, applications, linuxApp = File(applications, "headunit-lab"))
+
+    private fun installCore(folder: String = "share/headunit-lab-core-1.3.0") {
+        val hlab = File(home, "$folder/bin/hlab").apply { parentFile.mkdirs(); writeText("") }
+        val link = File(home, ".local/bin/hlab").apply { parentFile.mkdirs() }
+        Files.createSymbolicLink(link.toPath(), hlab.toPath())
+    }
+
+    @Test
+    fun updatesWhatIsInstalled() {
+        val dir = File("/d")
+        File(applications, "Headunit Lab.app").mkdirs()
+        assertEquals(listOf("sh", "/d/install.sh", "--gui", "--from", "/d"), installation(Os.MAC).command(dir))
+        installCore()
+        assertEquals(listOf("sh", "/d/install.sh", "--all", "--from", "/d", "--prefix", "$home/share"), installation(Os.MAC).command(dir))
+        assertNull(installation(Os.LINUX).app)
+        assertEquals("--core", installation(Os.LINUX).command(dir)[2])
+    }
+
+    @Test
+    fun theOldestCountsWhenOnlyOneWasUpdated() {
+        assertEquals("1.4.0", installation(Os.MAC).oldest("1.4.0"))
+        File(applications, "Headunit Lab.app/Contents/app/Headunit Lab.cfg").apply { parentFile.mkdirs() }
+            .writeText("[JavaOptions]\njava-options=-Djpackage.app-version=1.3.0\n")
+        assertEquals("1.3.0", installation(Os.MAC).oldest("1.4.0"))
+        assertEquals("1.2.0", installation(Os.MAC).oldest("1.2.0"))
+    }
+
+    @Test
+    fun anHlabFromElsewhereIsNotAnInstalledCore() {
+        installCore(folder = "project/cli/build/install/hlab")
+        assertNull(installation(Os.MAC).core)
+    }
+
+    @Test
+    fun nothingIsInstalledByAScriptOnWindows() {
+        installCore()
+        assertNull(installation(Os.WINDOWS).core)
+        assertNull(installation(Os.WINDOWS).app)
+    }
+
+    @Test
+    fun downloadsTheFilesForThisComputer() {
+        installCore()
+        File(applications, "headunit-lab").mkdirs()
+        val dir = File(home, "d").apply { mkdirs() }
+        val files = listOf("install.sh", "headunit-lab-core-1.4.0.zip", "headunit-lab_1.4.0_amd64.deb", "Headunit.Lab-1.4.0.dmg").associateWith { it }
+        withReleases(files) { releases, _ -> installation(Os.LINUX).download("1.4.0", dir, releases) }
+        assertEquals(files.keys - "Headunit.Lab-1.4.0.dmg" + "SHA256SUMS", dir.list()!!.toSet())
+        withReleases(files - "headunit-lab_1.4.0_amd64.deb") { releases, _ ->
+            assertFailsWith<IOException> { installation(Os.LINUX).download("1.4.0", dir, releases) }
+        }
     }
 }
 
@@ -126,6 +215,12 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun anAnswerThatCannotBeKeptStillCounts() {
+        known.mkdirs()
+        assertEquals("1.4.0", runBlocking { checker().check() })
+    }
+
+    @Test
     fun switchedOffItAsksNothingAndForgetsTheUpdate() {
         val enabled = MutableStateFlow(false)
         val checker = checker()
@@ -135,7 +230,7 @@ class UpdateCheckerTest {
             enabled.value = true
             waitUntil("an update") { checker.update.value == "1.4.0" }
             enabled.value = false
-            waitUntil("no update") { checker.update.value == null }
+            waitUntil("no update") { checker.update.value == null && !known.exists() }
         }
     }
 }

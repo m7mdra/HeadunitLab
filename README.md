@@ -75,9 +75,10 @@ Everything in the app is also available from the **`hlab`** command line, built 
   Profiles and Settings. The log pane is optional (Settings → "Show log in this window"); every session window has
   its own DHU / Logcat log.
 - Light / dark / system theme (Settings → Appearance).
-- **Update check**: once a day the engine asks github.com for the latest release. A newer one shows up in the window
-  and in `hlab status`, with the command that installs it; nothing is downloaded or installed by itself. Turn it off
-  under Settings → Updates, or with `"settings": {"checkForUpdates": false}` in the config file.
+- **Updates**: once a day the engine asks github.com for the latest release. When there is a newer one, the window and
+  every `hlab` command say so, and the app's Update button or `hlab update` installs it. Nothing is downloaded before
+  you ask for it. Turn the check off under Settings → Updates, or with `"settings": {"checkForUpdates": false}` in the
+  config file.
 
 ## Install
 Download from the [latest release](https://github.com/m7mdra/HeadunitLab/releases/latest), or use the script
@@ -101,8 +102,15 @@ anonymously.
 Options: `--version 1.2.0` for a specific release, `--from DIR` to install already-downloaded files. Downloads are
 checked against `SHA256SUMS` and refused if it has no entry for them. On Windows, run the `.msi`, or unzip the core and use `bin\hlab.bat`.
 
-To update, quit the app, run `hlab engine stop`, then run the script again. `hlab update` tells whether there is a newer
-release and prints the command.
+### Update
+- `hlab update` installs the latest release of `hlab`, and of the app if it is installed. Quit the app first. An engine
+  that runs without the app is stopped, and its head units with it.
+- On macOS the app updates itself: **Update…** in the notice above the device list downloads the release, then the app
+  restarts. If the old version comes back, `update.log` in the app data folder says why.
+- On Linux the app's package needs your password, so the app shows the command to run. On Windows, run the new `.msi`.
+
+Both install with the release's own `install.sh`, after checking the files against `SHA256SUMS`. Version 1.3.0 and older
+can't update themselves: quit the app, run `hlab engine stop`, then run the script above again.
 
 ## Requirements
 - JDK 17+ (only needed to build).
@@ -183,7 +191,7 @@ hlab discover | hlab pair 192.168.1.23:41235 123456 | hlab connect 192.168.1.23:
 hlab profiles | hlab assign pixel "Nav test" | hlab alias R58M12ABCDE pixel | hlab autostart pixel on
 hlab mirror pixel [--off] | hlab open-aa pixel
 hlab engine status | stop | run     hlab rpc help   (raw API)
-hlab update                         is a newer release out, and how to install it
+hlab update [--check]               install the latest release, or only tell if there is one
 ```
 
 **For LLM agents and scripts:** add `--json` to any command for structured output. Exit code is `1` if anything

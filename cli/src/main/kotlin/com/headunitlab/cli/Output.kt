@@ -1,7 +1,6 @@
 package com.headunitlab.cli
 
 import com.headunitlab.control.ControlJson
-import com.headunitlab.update.Releases
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -40,20 +39,7 @@ object Output {
 
     fun list(key: String): (JsonObject) -> Unit = { o -> strings(o, key).forEach(::println) }
 
-    /** [latest] is null when [current] is the latest version; [command] is null where only the release page helps. */
-    fun update(current: String, latest: String?, command: String?) {
-        if (latest == null) { println("hlab $current is the latest version."); return }
-        println("Headunit Lab $latest is available (hlab is $current).")
-        if (command != null) {
-            println("To update, run:")
-            println("  hlab engine stop")
-            println("  $command")
-        }
-        println("Release page: ${Releases.page(latest)}")
-    }
-
     fun status(o: JsonObject) {
-        o.o("update")?.let { println("! Headunit Lab ${it.s("latest")} is available (this is ${it.s("current")}). See: hlab update") }
         o.s("configError")?.let { println("! $it") }
         o.s("adbError")?.let { println("! $it") }
         val devices = o.a("devices")

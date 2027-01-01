@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import com.headunitlab.AppUpdate
 import com.headunitlab.engine.DeviceManager
 import com.headunitlab.engine.LogBuffer
 import com.headunitlab.model.SessionStatus
@@ -23,7 +24,8 @@ import com.headunitlab.ui.theme.Tone
 import com.headunitlab.update.UpdateChecker
 
 @Composable
-fun App(manager: DeviceManager, updates: UpdateChecker, companion: CompanionState = CompanionState()) {
+fun App(manager: DeviceManager, updates: UpdateChecker, companion: CompanionState = CompanionState(), quit: () -> Unit) {
+    val appUpdate = remember { AppUpdate() }
     val rows by manager.rows.collectAsState()
     val profiles by manager.profiles.collectAsState()
     val settings by manager.settings.collectAsState()
@@ -79,7 +81,7 @@ fun App(manager: DeviceManager, updates: UpdateChecker, companion: CompanionStat
             AnimatedVisibility(adbError != null) {
                 adbError?.let { ErrorBanner(it, action = "Set adb path") { showSettings = true } }
             }
-            UpdateBanner(updates)
+            UpdateBanner(updates, appUpdate, quit)
 
             val selectedRow = rows.firstOrNull { it.device.serial == selectedSerial }
             Row(Modifier.weight(1f).fillMaxWidth()) {
