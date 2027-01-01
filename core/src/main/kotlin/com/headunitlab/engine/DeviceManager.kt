@@ -266,7 +266,7 @@ class DeviceManager(
             containerCleanup.start()
             while (isActive) {
                 runCatching { refresh() }.onFailure { log(GLOBAL_LOG, "Refresh failed: ${it.message}") }
-                delay(settings.value.pollIntervalMs.coerceAtLeast(500))
+                delay(settings.value.pollIntervalMs.coerceIn(AppSettings.POLL_INTERVAL_MS))
             }
         }
     }
@@ -347,7 +347,7 @@ class DeviceManager(
             when (autoLimits.getOrPut(d.serial) { RestartLimit() }.next(System.nanoTime() / 1_000_000)) {
                 RestartLimit.Decision.WAIT -> {}
                 RestartLimit.Decision.GIVE_UP ->
-                    notify(d.serial, "Auto-start for ${rowTitle(d.serial)} gave up after 3 failed attempts in a minute. Start it manually or reconnect the device.")
+                    notify(d.serial, "Auto-start for ${rowTitle(d.serial)} gave up after 3 failed attempts in a minute. Start it manually or reconnect the device.", ok = false)
                 RestartLimit.Decision.START -> {
                     log(d.serial, "Auto-start")
                     scope.launch { startSession(d.serial, manual = false) }
@@ -388,7 +388,7 @@ class DeviceManager(
 
     /** Opens Android Auto settings; the user then picks ⋮ → "Start head unit server". */
     fun openAndroidAuto(serial: String) {
-        scope.launch { openAndroidAutoAndWait(serial).also { notify(serial, it.message) } }
+        scope.launch { openAndroidAutoAndWait(serial).also { notify(serial, it.message, it.ok) } }
     }
 
     suspend fun openAndroidAutoAndWait(serial: String): ActionResult = try {
@@ -776,7 +776,7 @@ class DeviceManager(
         scope.launch {
             val pid = sessionsLock.withLock { active[serial]?.dhu?.takeIf { it.windowed }?.pid } ?: return@launch
             if (!WindowFocuser.focus(pid)) {
-                notify(serial, "Couldn't bring DHU to front (macOS: allow Headunit Lab under Privacy & Security → Accessibility/Automation)")
+                notify(serial, "Couldn't bring DHU to front (macOS: allow Headunit Lab under Privacy & Security → Accessibility/Automation)", ok = false)
             }
         }
     }
@@ -814,7 +814,7 @@ class DeviceManager(
     fun sendAsync(serial: String, command: String) {
         scope.launch {
             val r = send(serial, command)
-            if (!r.ok) notify(serial, r.message)
+            if (!r.ok) notify(serial, r.message, ok = false)
             r.warnings.forEach { notify(serial, it) }
         }
     }
@@ -893,11 +893,11 @@ class DeviceManager(
             ?: "DHU didn't write the screenshot"
 
     fun screenshotAsync(serial: String) {
-        scope.launch { screenshot(serial).also { notify(serial, if (it.ok) "Screenshot saved: ${it.message}" else it.message) } }
+        scope.launch { screenshot(serial).also { notify(serial, if (it.ok) "Screenshot saved: ${it.message}" else it.message, it.ok) } }
     }
 
     fun micPlayAsync(serial: String, sample: String) {
-        scope.launch { micPlay(serial, sample).also { if (!it.ok) notify(serial, it.message) } }
+        scope.launch { micPlay(serial, sample).also { if (!it.ok) notify(serial, it.message, ok = false) } }
     }
 
     // ================================================================ routes
@@ -959,7 +959,7 @@ class DeviceManager(
     fun startRouteAsync(serial: String, gpxPath: String, speedFactor: Double, loop: Boolean) {
         scope.launch {
             val r = startRoute(serial, gpxPath, speedFactor, loop)
-            notify(serial, r.message)
+            notify(serial, r.message, r.ok)
             r.warnings.forEach { notify(serial, it) }
         }
     }
@@ -993,7 +993,7 @@ class DeviceManager(
                     if (mine != null && mirrorProcesses.remove(serial, mine)) {
                         mirroring.update { it - serial }
                         log(serial, "Mirroring ended (code $code)")
-                        if (code != 0 && code != 143) notify(serial, "Mirroring for $title exited with code $code — see log")
+                        if (code != 0 && code != 143) notify(serial, "Mirroring for $title exited with code $code — see log", ok = false)
                     }
                 },
             )
@@ -1001,7 +1001,7 @@ class DeviceManager(
             mirrorProcesses[serial] = process
             mirroring.update { it + serial }
         } catch (e: Exception) {
-            notify(serial, e.message ?: "Couldn't start mirroring")
+            notify(serial, e.message ?: "Couldn't start mirroring", ok = false)
         }
     }
 
@@ -1055,7 +1055,7 @@ class DeviceManager(
     }
 
     fun installAsync(serials: List<String>, apk: String) {
-        scope.launch { install(serials, apk).values.forEach { notify(GLOBAL_LOG, it.message) } }
+        scope.launch { install(serials, apk).values.forEach { notify(GLOBAL_LOG, it.message, it.ok) } }
     }
 
     suspend fun pair(address: String, code: String): ActionResult {
@@ -1099,6 +1099,16 @@ class DeviceManager(
         s.copy(profiles = if (exists) s.profiles.map { if (it.id == profile.id) profile else it } else s.profiles + profile)
     }
 
+    /** Changes a profile that may have been deleted meanwhile; returns the new one, or null. */
+    fun updateProfile(id: String, transform: (HeadunitProfile) -> HeadunitProfile): HeadunitProfile? {
+        var changed: HeadunitProfile? = null
+        mutate { s ->
+            changed = s.profiles.find { it.id == id }?.let(transform)
+            s.copy(profiles = s.profiles.map { p -> changed?.takeIf { it.id == p.id } ?: p })
+        }
+        return changed
+    }
+
     fun deleteProfile(id: String) {
         if (id == HeadunitProfile.DEFAULT_ID) return
         mutate { s ->
@@ -1121,23 +1131,21 @@ class DeviceManager(
             .joinToString(" ") { if (' ' in it) "\"$it\"" else it }
     }
 
-    fun exportConfig(target: File) {
+    fun exportConfig(target: File): ActionResult =
         runCatching { store.export(persisted.value, target) }
-            .onSuccess { notify(GLOBAL_LOG, "Exported config to ${target.absolutePath}") }
-            .onFailure { notify(GLOBAL_LOG, "Export failed: ${it.message}") }
-    }
+            .fold({ ActionResult.ok("Exported config to ${target.absolutePath}") }, { ActionResult.fail("Export failed: ${it.message}") })
+            .also { notify(GLOBAL_LOG, it.message, it.ok) }
 
     /** Adds the profiles of another config. Existing profiles never change; see [ProfileImport]. */
-    fun importProfiles(source: File) {
-        runCatching { store.read(source) }
-            .onSuccess { other ->
-                var added = emptyList<HeadunitProfile>()
-                mutate { s -> ProfileImport.merge(s.profiles, other.profiles).let { added = it.added; s.copy(profiles = it.profiles) } }
-                notify(GLOBAL_LOG, if (added.isEmpty()) "Nothing new to import from ${source.name}"
-                else "Imported ${added.size} profile(s) from ${source.name}: ${added.joinToString { it.name }}")
-            }
-            .onFailure { notify(GLOBAL_LOG, "Import failed: ${it.message}") }
-    }
+    fun importProfiles(source: File): ActionResult =
+        runCatching { store.read(source) }.fold({ other ->
+            var added = emptyList<HeadunitProfile>()
+            mutate { s -> ProfileImport.merge(s.profiles, other.profiles).let { added = it.added; s.copy(profiles = it.profiles) } }
+            ActionResult.ok(
+                if (added.isEmpty()) "Nothing new to import from ${source.name}"
+                else "Imported ${added.size} profile(s) from ${source.name}: ${added.joinToString { it.name }}",
+            )
+        }, { ActionResult.fail("Import failed: ${it.message}") }).also { notify(GLOBAL_LOG, it.message, it.ok) }
 
     private fun mutate(transform: (PersistedState) -> PersistedState) {
         persisted.update(transform)
@@ -1156,7 +1164,7 @@ class DeviceManager(
                 savedState = state
                 if (kept != null) notify(GLOBAL_LOG, "The configuration that couldn't be read was kept as ${kept.path}")
             }
-            .onFailure { notify(GLOBAL_LOG, "Couldn't save the configuration to ${store.file.path}: ${it.message ?: it::class.simpleName}") }
+            .onFailure { notify(GLOBAL_LOG, "Couldn't save the configuration to ${store.file.path}: ${it.message ?: it::class.simpleName}", ok = false) }
     }
 
     // ================================================================ lifecycle
@@ -1187,8 +1195,9 @@ class DeviceManager(
         return f
     }
 
-    private fun notify(serial: String, message: String) {
+    private fun notify(serial: String, message: String, ok: Boolean = true) {
         log(serial, message)
+        appendRaw(MESSAGES, if (ok) message else "$FAILED$message")
         _messages.tryEmit(message)
     }
 
@@ -1208,6 +1217,10 @@ class DeviceManager(
 
     companion object {
         const val GLOBAL_LOG = "__app__"
+        /** What the app shows as pop-up messages, as a log for clients of the control API. */
+        const val MESSAGES = "__messages__"
+        /** What a failure starts with in [MESSAGES]. */
+        const val FAILED = "ERROR: "
         fun logcatKey(serial: String) = "$serial#logcat"
         const val SERVER_HINT =
             "Android Auto opened. On the device: ⋮ menu → \"Start head unit server\" " +

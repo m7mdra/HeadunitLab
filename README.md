@@ -6,6 +6,7 @@ A desktop app and CLI (macOS / Linux / Windows, Kotlin + Compose Multiplatform) 
 **Desktop Head Unit (DHU)** against many adb devices and emulators at the same time, and for driving those head
 units: day/night, driving restrictions, vehicle sensors, GPX routes, voice commands, screenshots.
 Everything in the app is also available from the **`hlab`** command line, built for scripts and LLM agents.
+For people in a terminal, `hlab ui` opens the same functions as [screens](#terminal-interface).
 
 | Dark | Light |
 |---|---|
@@ -176,6 +177,7 @@ echo 'export PATH="$HOME/StudioProjects/HeadunitLab/cli/build/install/hlab/bin:$
 `hlab` needs Java 17+ (`export JAVA_HOME=$(/usr/libexec/java_home -v 21)` if it can't find one).
 
 ```text
+hlab ui                             the terminal interface, see below
 hlab status                         devices, servers, sessions, routes
 hlab start all | stop all           or a TARGET: serial, alias, unique part of the model, "all"
 hlab night pixel | hlab day pixel
@@ -201,6 +203,26 @@ failed. Human output uses `[ok]` / `[FAIL]` / `warning:` prefixes. `hlab rpc hel
 The engine listens on `127.0.0.1` only, on a random port, with a random token. Both are written to
 `control.json` in the app data folder (owner-only permissions). The app can also run without a window:
 `open -a "Headunit Lab" --args --headless` (or `./gradlew :app:run --args=--headless`). If the app is opened while a headless engine runs, the app takes over.
+
+### Terminal interface
+`hlab ui` shows the devices with their sessions and logs, and has screens for the head unit controls, profiles,
+settings and Wi-Fi pairing. It works over SSH too; the head units open on the computer that runs the engine.
+Quitting leaves them running. On Windows, an engine that was started over SSH ends with the connection.
+
+The bottom line lists the keys of each screen, every control of a device shows its own, and `?` on the device list
+opens a help page. Some to start with:
+
+| Key | |
+|---|---|
+| `enter` | open the selected device: controls, route, profile, screenshot, mirroring |
+| `s` | start or stop its head unit |
+| `shift+s`, `shift+x` | start all, stop all |
+| `p`, `w`, `o` | profiles, Wi-Fi, settings |
+| `tab` | switch between head unit log, logcat and app log |
+| `esc`, `q` | back, quit |
+
+The embedded display and the window next to each head unit are only in the app. The terminal needs at least 60 × 16
+characters.
 
 ## DHU profiles
 DHU accepts several `-c` files and later ones override earlier ones. On every Start the app writes the profile's
@@ -253,6 +275,8 @@ core/  engine, no UI dependencies
   model/ store/ platform/ mirror/
 app/   Compose desktop UI (device list, control panel, profile editor, dialogs); `--headless` mode
 cli/   `hlab` (Clikt), a thin client of the control API
+tui/   the terminal interface behind `hlab ui` (Mordant for keys and terminal size), also a client of the control API.
+       A library: it reaches the engine through the `Engine` interface that `cli` implements
 ```
 
 ## License

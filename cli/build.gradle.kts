@@ -7,6 +7,7 @@ plugins {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":tui"))
     implementation("com.github.ajalt.clikt:clikt:5.0.3")
 
     testImplementation(kotlin("test"))

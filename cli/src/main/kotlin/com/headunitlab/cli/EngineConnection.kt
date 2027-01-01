@@ -6,9 +6,16 @@ import com.headunitlab.control.ControlFile
 import com.headunitlab.control.ControlInfo
 import com.headunitlab.control.EngineHost
 import com.headunitlab.control.RpcResponse
+import com.headunitlab.platform.Os
+import com.headunitlab.platform.currentOs
 import com.headunitlab.store.StateStore
+import com.headunitlab.tui.Engine
+import com.headunitlab.tui.EngineException
+import com.headunitlab.tui.EngineGone
 import kotlinx.serialization.json.JsonObject
 import java.io.File
+import java.io.IOException
+import java.net.ConnectException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -19,9 +26,9 @@ import java.util.concurrent.TimeUnit
 class EngineConnection(private val config: String?) {
     private var info: ControlInfo? = null
 
-    private fun ensure(): ControlInfo {
+    private fun ensure(quiet: Boolean = false): ControlInfo {
         info?.let { return it }
-        val found = ControlFile.live() ?: spawnHeadless()
+        val found = ControlFile.live() ?: spawnHeadless(quiet)
         info = found
         return found
     }
@@ -29,7 +36,7 @@ class EngineConnection(private val config: String?) {
     fun call(method: String, params: JsonObject): RpcResponse =
         try {
             ControlClient(ensure()).call(method, params)
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             throw CliktError("The engine stopped answering (${e.message ?: e::class.simpleName}). Try again; `hlab engine status` shows if one is running.")
         }
 
@@ -47,14 +54,39 @@ class EngineConnection(private val config: String?) {
         return if (ended) "Engine stopped." else "The engine is still ending its sessions (pid ${live.pid})."
     }
 
-    private fun spawnHeadless(): ControlInfo {
-        val java = File(System.getProperty("java.home"), "bin/java").path
+    /** For the terminal interface, which stays open: it follows when the app takes over, and starts no engine unasked. */
+    fun forTui() = object : Engine {
+        @Volatile private var client: ControlClient? = ControlClient(ensure())
+
+        override fun call(method: String, params: JsonObject): JsonObject {
+            val answer = answer(method, params) ?: run {
+                client = ControlFile.live()?.let(::ControlClient)
+                answer(method, params) ?: throw EngineGone()
+            }
+            if (!answer.ok) throw EngineException(answer.error ?: "$method failed")
+            return answer.result as? JsonObject ?: JsonObject(emptyMap())
+        }
+
+        private fun answer(method: String, params: JsonObject): RpcResponse? =
+            try { client?.call(method, params) } catch (_: ConnectException) { null } catch (e: IOException) { throw EngineException("No answer from the engine: ${e.message ?: e::class.simpleName}") }
+
+        override fun restart() {
+            info = null
+            client = try { ControlClient(ensure(quiet = true)) } catch (e: CliktError) { throw EngineException(e.message ?: "The engine didn't start") }
+        }
+    }
+
+    private fun spawnHeadless(quiet: Boolean): ControlInfo {
+        val windows = currentOs == Os.WINDOWS
+        // javaw has no console, so the engine outlives the one it was started from.
+        val java = File(System.getProperty("java.home"), if (windows) "bin/javaw.exe" else "bin/java").path
         val cp = System.getProperty("java.class.path")
         val log = File(StateStore.appDataDir(), "engine.log").also { it.parentFile.mkdirs() }
         val cmd = listOf(java, "-cp", cp, "com.headunitlab.cli.MainKt") +
             listOfNotNull(config?.let { "--config=${File(it).absolutePath}" }) + listOf("engine", "run")
-        System.err.println("Starting headless engine (log: ${log.path})…")
-        val engine = ProcessBuilder(cmd)
+        if (!quiet) System.err.println("Starting headless engine (log: ${log.path})…")
+        // Closing the terminal, or ctrl+c and ctrl+z in it, must not end or suspend the engine.
+        val engine = ProcessBuilder(if (windows) cmd else listOf("sh", "-c", "trap '' HUP INT QUIT TSTP; exec \"$@\"", "sh") + cmd)
             .redirectErrorStream(true)
             .redirectOutput(ProcessBuilder.Redirect.appendTo(log))
             .redirectInput(ProcessBuilder.Redirect.from(File(if (File("/dev/null").exists()) "/dev/null" else "NUL")))
