@@ -25,6 +25,11 @@ import com.headunitlab.control.ControlJson
 import com.headunitlab.control.EngineHost
 import com.headunitlab.control.EngineLock
 import com.headunitlab.engine.DhuCommands
+import com.headunitlab.platform.Os
+import com.headunitlab.platform.currentOs
+import com.headunitlab.tui.EngineException
+import com.headunitlab.tui.WindowsConsole
+import com.headunitlab.tui.runTui
 import com.headunitlab.update.Installation
 import com.headunitlab.update.Releases
 import com.headunitlab.update.UpdateChecker
@@ -104,6 +109,15 @@ class Hlab : CliktCommand("hlab") {
 }
 
 // ==================================================================== sessions
+
+class Ui : CliktCommand("ui") {
+    override fun help(context: Context) = "Open the terminal interface: devices, controls, logs, profiles and settings"
+    private val g by requireObject<Globals>()
+    override fun run() {
+        if (!terminal.terminalInfo.interactive) g.fail("hlab ui needs an interactive terminal")
+        try { runTui(g.engine.forTui(), EngineHost.VERSION, Installation().owns(runningJar())) } catch (e: EngineException) { g.fail(e.message) }
+    }
+}
 
 class Status : EngineCommand("status", "List devices, head unit servers and DHU sessions") {
     override fun run() = call("status", render = Output::status)
@@ -270,11 +284,13 @@ class Rpc : EngineCommand("rpc", "Raw API call: hlab rpc METHOD ['{\"json\":\"pa
     }
 }
 
+private fun runningJar() = File(System.getProperty("java.class.path").substringBefore(File.pathSeparator))
+
 /** About this `hlab` and the app next to it, so it asks GitHub itself and needs no engine. */
 class Update(
     private val installed: Installation = Installation(),
     /** A file of the `hlab` that is running. */
-    self: File = File(System.getProperty("java.class.path").substringBefore(File.pathSeparator)),
+    self: File = runningJar(),
     private val releases: Releases = Releases(),
     updates: (current: String) -> UpdateChecker = { UpdateChecker(it) },
 ) : CliktCommand("update") {
@@ -355,6 +371,7 @@ fun main(args: Array<String>) {
     // Always emit UTF-8 (engine messages contain arrows/dashes), whatever the platform default is.
     System.setOut(java.io.PrintStream(java.io.FileOutputStream(java.io.FileDescriptor.out), true, Charsets.UTF_8))
     System.setErr(java.io.PrintStream(java.io.FileOutputStream(java.io.FileDescriptor.err), true, Charsets.UTF_8))
+    if (currentOs == Os.WINDOWS && System.console() != null) WindowsConsole.open()?.let { Runtime.getRuntime().addShutdownHook(Thread(it::close)) }
     val update = Update()
     val hlab = cli(update)
     hlab.main(args)
@@ -364,7 +381,7 @@ fun main(args: Array<String>) {
 }
 
 fun cli(update: Update = Update()) = Hlab().subcommands(
-    Status(), Start(), Stop(),
+    Ui(), Status(), Start(), Stop(),
     Send(), Day(), Night(), Drive(), Park(), Speed(), GearCmd(), Fuel(), Location(), Key(), Mic(), Screenshot(),
     Route(), RouteStop(),
     Mirror(), OpenAa(), Install(), Logcat(), Logs(),
