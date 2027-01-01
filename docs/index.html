@@ -213,6 +213,8 @@ p { margin: 0 0 14px; }
 .cmd-group h4 { font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; color: #8b95b2; margin: 0 0 9px; font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 7px; }
 .chips span { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 13.5px; background: #131c3d; border: 1px solid #22305a; color: #dfe6f6; padding: 6px 11px; border-radius: 8px; }
+.tui { margin-top: 44px; display: grid; grid-template-columns: 1fr 1.7fr; gap: 36px; align-items: center; }
+.tui p { color: #b8c2db; }
 .agent { margin-top: 26px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 .agent div { background: rgba(255, 255, 255, 0.04); border: 1px solid #1c2747; border-radius: 14px; padding: 20px 20px 16px; }
 .agent h4 { margin: 0 0 6px; font-size: 16px; }
@@ -270,7 +272,7 @@ footer .legal { flex-basis: 100%; font-size: 13px; }
 
 @media (max-width: 1020px) {
   .product nav a.extra { display: none; }
-  .duo, .bridge, .split, .split.flip, .cli-grid, .with, .script { grid-template-columns: 1fr; }
+  .duo, .bridge, .split, .split.flip, .cli-grid, .tui, .with, .script { grid-template-columns: 1fr; }
   .split.flip .text { order: 0; }
   .split .media { padding: 0 0 0 28px; min-height: 0; }
   .split .media.center { padding: 0 28px; }
@@ -295,12 +297,16 @@ footer .legal { flex-basis: 100%; font-size: 13px; }
   .hero-top .theme-switch { position: absolute; top: -30px; right: 18px; }
   .product-mark .tag { display: none; }
   .hero pre.cli { min-height: 0; font-size: 12px; }
+  .seg button { padding: 8px 14px; white-space: nowrap; } .seg svg { display: none; }
   section { padding-top: 80px; }
   .feats, .dl-grid, .cmds { grid-template-columns: 1fr; }
   .card .body { padding: 26px 22px 22px; } .card .shot { padding-left: 22px; }
   .with, .band { padding: 34px 24px; }
   .bridge .text, .flow { padding: 26px 22px; }
   .choices th:nth-child(3), .choices td:nth-child(3) { display: none; }
+}
+@media (max-width: 370px) {
+  .seg button { padding: 8px 9px; font-size: 13.5px; }
 }
 </style>
 </head>
@@ -348,9 +354,10 @@ footer .legal { flex-basis: 100%; font-size: 13px; }
 
       <div class="showcase">
         <div class="switch">
-          <div class="seg" role="tablist" aria-label="Show the app or the command line">
+          <div class="seg" role="tablist" aria-label="Show the app, the command line or the terminal screens">
             <button role="tab" aria-selected="true" aria-controls="hero-app" data-show="hero-app"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8"/></svg>Desktop app</button>
             <button role="tab" aria-selected="false" aria-controls="hero-cli" data-show="hero-cli"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l5 5-5 5M12 18h7"/></svg>Command line</button>
+            <button role="tab" aria-selected="false" aria-controls="hero-tui" data-show="hero-tui"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h10M7 13h6"/></svg>hlab ui</button>
           </div>
         </div>
         <div class="stage">
@@ -385,6 +392,10 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
 <span class="p">$</span> hlab route nav drive.gpx -x 5 --loop
 <span class="ok">[ok]</span> emulator-5554: Playing "drive" (120 points, 119 s)</code></pre>
           </div>
+          <div class="window term panel-hidden" id="hero-tui" role="tabpanel">
+            <div class="titlebar"><div class="dots"><i></i><i></i><i></i></div>hlab ui</div>
+            <a href="assets/tui-devices.webp"><img src="assets/tui-devices.webp" alt="hlab ui in a terminal: four devices, two head units running, one playing a GPX route, and the log of the selected emulator" width="1180" height="585" loading="lazy"></a>
+          </div>
         </div>
       </div>
     </div>
@@ -395,7 +406,7 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
     <div class="wrap">
       <p class="kicker">Two ways in</p>
       <h2>A window when you want one. A terminal when you don't.</h2>
-      <p class="intro">Headunit Lab comes as a desktop app and as <code>hlab</code>, a command line built for scripts and LLM agents. Sessions, head unit controls, routes and device actions all work from <code>hlab</code> too.</p>
+      <p class="intro">Headunit Lab comes as a desktop app and as <code>hlab</code>, a command line built for scripts and LLM agents. Sessions, head unit controls, routes and device actions all work from <code>hlab</code> too, and <code>hlab ui</code> shows them as screens in the terminal.</p>
 
       <div class="duo">
         <article class="card">
@@ -423,6 +434,7 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
             <p class="muted">The same controls from a terminal. With no app open, <code>hlab</code> starts a headless engine in the background, so it also works on CI machines and over SSH.</p>
             <ul class="ticks">
               <li><span><code>--json</code> output for scripts; exit code <code>1</code> if anything failed</span></li>
+              <li><span><code>hlab ui</code>: the same functions as screens</span></li>
               <li><span>Core install: engine and <code>hlab</code> only, no window, Java 17+</span></li>
               <li><span>macOS, Linux and Windows (<code>bin\hlab.bat</code>)</span></li>
             </ul>
@@ -507,8 +519,8 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
           <p>If a command needs a sensor the profile doesn't enable, you get a warning instead of data that's silently ignored.</p>
         </div>
         <div class="media center">
-          <img class="only-dark" src="assets/controls-dark.webp" alt="Head unit controls: mode, keys, speed, gear and fuel" width="320" height="610" loading="lazy">
-          <img class="only-light" src="assets/controls-light.webp" alt="Head unit controls in the light theme" width="320" height="610" loading="lazy">
+          <img class="only-dark" src="assets/controls-dark.webp" alt="Head unit controls: mode, keys, speed, gear, fuel and parking brake" width="320" height="690" loading="lazy">
+          <img class="only-light" src="assets/controls-light.webp" alt="Head unit controls in the light theme" width="320" height="690" loading="lazy">
         </div>
       </div>
 
@@ -523,8 +535,8 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
           </ul>
         </div>
         <div class="media">
-          <img class="only-dark" src="assets/profiles-dark.webp" alt="The profile editor on the Sensors tab, with the DHU command preview" width="1130" height="674" loading="lazy">
-          <img class="only-light" src="assets/profiles-light.webp" alt="The profile editor in the light theme" width="1130" height="674" loading="lazy">
+          <img class="only-dark" src="assets/profiles-dark.webp" alt="The profile editor on the Sensors tab, with the DHU command preview" width="1045" height="616" loading="lazy">
+          <img class="only-light" src="assets/profiles-light.webp" alt="The profile editor in the light theme" width="1045" height="616" loading="lazy">
         </div>
       </div>
 
@@ -632,19 +644,31 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
         </div>
 
         <div class="cmds" id="commands">
-          <div class="cmd-group"><h4>Sessions</h4><div class="chips"><span>status</span><span>start all</span><span>stop all</span><span>start pixel</span></div></div>
+          <div class="cmd-group"><h4>Sessions</h4><div class="chips"><span>ui</span><span>status</span><span>start all</span><span>stop all</span><span>start pixel</span></div></div>
           <div class="cmd-group"><h4>Head unit</h4><div class="chips"><span>day pixel</span><span>night pixel</span><span>drive pixel</span><span>park pixel</span><span>speed pixel 80</span><span>gear pixel D</span><span>fuel pixel 20 --range 90</span><span>location pixel 24.7136 46.6753</span><span>key pixel home</span><span>mic pixel navhome</span><span>screenshot pixel</span><span>send pixel "restrict all; speed 15"</span></div></div>
           <div class="cmd-group"><h4>Routes</h4><div class="chips"><span>route pixel trip.gpx -x 5</span><span>--loop</span><span>--kmh 50</span></div></div>
           <div class="cmd-group"><h4>Devices</h4><div class="chips"><span>install all app.apk</span><span>logcat pixel</span><span>logs pixel --logcat -f</span><span>discover</span><span>pair 192.168.1.23:41235 123456</span><span>connect 192.168.1.23:37145</span><span>mirror pixel</span><span>open-aa pixel</span></div></div>
-          <div class="cmd-group"><h4>Setup</h4><div class="chips"><span>profiles</span><span>assign pixel "Nav test"</span><span>alias R58M12ABCDE pixel</span><span>autostart pixel on</span></div></div>
+          <div class="cmd-group"><h4>Setup</h4><div class="chips"><span>profiles</span><span>assign pixel "Nav test"</span><span>alias R58M12ABCDE pixel</span><span>autostart pixel on</span><span>update</span></div></div>
           <div class="cmd-group"><h4>Engine</h4><div class="chips"><span>engine status</span><span>engine stop</span><span>engine run</span><span>rpc help</span></div></div>
+        </div>
+      </div>
+
+      <div class="tui">
+        <div>
+          <h3>Screens in the terminal: <code>hlab ui</code></h3>
+          <p>The device list with live logs, the head unit controls, profiles, settings and Wi-Fi pairing, all from the keyboard. Each control shows its key, and <code>?</code> on the device list opens a help page.</p>
+          <p>It works over SSH; the head units open on the computer that runs the engine, and keep running when you quit. On Windows, an engine started over SSH ends with the connection. The embedded display is only in the app.</p>
+        </div>
+        <div class="window term">
+          <div class="titlebar"><div class="dots"><i></i><i></i><i></i></div>hlab ui</div>
+          <a href="assets/tui-controls.webp"><img src="assets/tui-controls.webp" alt="hlab ui with the controls of one head unit: mode, speed, gear, fuel, keys, route and phone actions, each with its key" width="1180" height="585" loading="lazy"></a>
         </div>
       </div>
 
       <div class="agent">
         <div><h4>For scripts and LLM agents</h4><p>Add <code>--json</code> to device and session commands for structured output. The exit code is <code>1</code> if anything failed.</p></div>
         <div><h4>Readable for people</h4><p>Human output uses <code>[ok]</code>, <code>[FAIL]</code> and <code>warning:</code> prefixes, so a failed step stands out.</p></div>
-        <div><h4>Local only</h4><p>The engine listens on <code>127.0.0.1</code>. Its port and token go in <code>control.json</code> in your app data folder, readable only by you on macOS and Linux.</p></div>
+        <div><h4>Local control</h4><p>The engine listens on <code>127.0.0.1</code>. Its port and token go in <code>control.json</code> in your app data folder, readable only by you on macOS and Linux.</p></div>
       </div>
     </div>
   </div>
@@ -718,6 +742,8 @@ emulator-5554       Nav emulator  device  running      running:5277  Nav test 10
           <h4>Good to know</h4>
           <ul>
             <li>The install script is for macOS and Linux. Downloads are checked against <code>SHA256SUMS</code>.</li>
+            <li>Once a day the engine asks github.com for the latest release; you can turn that off in Settings.</li>
+            <li>If you used the install script, <code>hlab update</code> installs a new release; quit the app first. On macOS the app's <em>Update…</em> button does it too. Otherwise, and for version 1.3.0 and older, download it here again.</li>
             <li>The app isn't code-signed. The script clears the macOS quarantine flag; when you install the <code>.dmg</code> by hand, right-click → Open the first time.</li>
           </ul>
         </div>

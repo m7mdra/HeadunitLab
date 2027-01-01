@@ -37,7 +37,7 @@ while [ $# -gt 0 ]; do
       [ -n "${2:-}" ] || die "$1 needs a value (try --help)"
       case "$1" in --version) VERSION="${2#v}" ;; --from) FROM="$2" ;; --prefix) PREFIX="$2" ;; esac
       shift ;;
-    -h|--help) sed -n '2,21p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,17p' "$0" 2>/dev/null || true; exit 0 ;;
     *) die "unknown option: $1 (try --help)" ;;
   esac
   shift
