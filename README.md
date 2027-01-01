@@ -80,11 +80,11 @@ Everything in the app is also available from the **`hlab`** command line, built 
 Download from the [latest release](https://github.com/m7mdra/HeadunitLab/releases/latest), or use the script
 (macOS / Linux):
 ```bash
-curl -fsSL https://raw.githubusercontent.com/m7mdra/HeadunitLab/main/scripts/install.sh | sh -s -- --gui
+curl -fsSL https://github.com/m7mdra/HeadunitLab/releases/latest/download/install.sh | sh -s -- --gui
 ```
 Or with the GitHub CLI (once: `brew install gh && gh auth login`):
 ```bash
-gh api repos/m7mdra/HeadunitLab/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | sh -s -- --gui
+gh release download -R m7mdra/HeadunitLab -p install.sh -O - | sh -s -- --gui
 ```
 The script downloads with `gh` when you're logged in, else with a `GITHUB_TOKEN` / `GH_TOKEN` if set, else
 anonymously.
