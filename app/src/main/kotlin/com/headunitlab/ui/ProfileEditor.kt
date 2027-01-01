@@ -30,30 +30,10 @@ import com.headunitlab.dhu.DhuIni
 import com.headunitlab.model.DhuConfig
 import com.headunitlab.model.ForwardMode
 import com.headunitlab.model.HeadunitProfile
-import com.headunitlab.model.PersistedState
 import com.headunitlab.ui.theme.HeadunitTheme
 import com.headunitlab.ui.theme.MonoSmall
 import java.io.File
 import java.util.UUID
-
-/** One-line description of a profile for lists and pickers. */
-fun HeadunitProfile.summary(): String {
-    val d = dhu
-    val parts = listOfNotNull(
-        d.resolution, d.dpi?.let { "${it}dpi" }, d.inputMode?.takeIf { it != "default" },
-        "cluster".takeIf { d.instrumentCluster == true || d.navCluster == true || d.phoneCluster == true },
-        "${d.sensors.size} sensors".takeIf { d.sensors.isNotEmpty() },
-    )
-    val base = configPath.substringAfterLast('/').substringAfterLast('\\').ifBlank { null }
-    return (listOfNotNull(base) + parts).joinToString(" · ").ifBlank { "DHU defaults" }
-}
-
-/** Names of the devices assigned to a profile: the alias, or the serial without one. */
-internal fun PersistedState.devicesUsing(profileId: String): List<String> =
-    assignments.filterValues { it == profileId }.keys.map { aliases[it] ?: it }
-
-private fun HeadunitProfile.isValid(): Boolean =
-    name.isNotBlank() && preferredLocalPort in 1024..65535 && remotePort in 1..65535
 
 @Composable
 fun ProfilesDialog(
@@ -126,7 +106,7 @@ fun ProfilesDialog(
                     OutlinedButton(
                         // Unsaved edits move to the copy; the original keeps its saved values.
                         onClick = { add(draft.copy(id = UUID.randomUUID().toString(), name = "${draft.name} copy")) },
-                        enabled = !dirty || draft.isValid(),
+                        enabled = !dirty || draft.isValid,
                         shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth(),
                     ) { Icon(Icons.Outlined.ContentCopy, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Duplicate") }
                 }
@@ -156,7 +136,7 @@ fun ProfilesDialog(
     pendingLeave?.let { action ->
         UnsavedChangesDialog(
             name = selected.name,
-            canSave = draft.isValid(),
+            canSave = draft.isValid,
             onSave = { pendingLeave = null; onSave(draft); action() },
             onDiscard = { pendingLeave = null; action() },
             onCancel = { pendingLeave = null },
@@ -247,7 +227,7 @@ private fun ProfileEditor(
                 IconButton(onClick = onDelete) { Icon(Icons.Outlined.Delete, "Delete profile", tint = HeadunitTheme.status.danger.fg) }
             }
             TextButton(onClick = onRevert, enabled = dirty) { Text("Revert") }
-            Button(onClick = onSave, enabled = dirty && draft.isValid(), shape = MaterialTheme.shapes.small) { Text("Save") }
+            Button(onClick = onSave, enabled = dirty && draft.isValid, shape = MaterialTheme.shapes.small) { Text("Save") }
             IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close") }
         }
 

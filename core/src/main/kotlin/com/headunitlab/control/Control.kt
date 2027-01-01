@@ -3,8 +3,10 @@ package com.headunitlab.control
 import com.headunitlab.store.StateStore
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import java.io.File
@@ -52,6 +54,27 @@ val ControlJson = Json {
     encodeDefaults = true
     explicitNulls = false
     prettyPrint = false
+}
+
+/** [current] with what differs between [base] and [new], so that changes others made to the rest of it stay. */
+internal fun <T> Json.changed(type: KSerializer<T>, current: T, base: T, new: T): T {
+    fun merge(current: JsonObject, base: JsonObject, new: JsonObject): JsonObject {
+        val merged = current.toMutableMap()
+        for (key in base.keys + new.keys) {
+            val (now, from, to) = Triple(current[key], base[key], new[key])
+            when {
+                to == from -> {}
+                to == null -> merged -= key
+                to is JsonObject && from is JsonObject && now is JsonObject -> merged[key] = merge(now, from, to)
+                // Lists are used as sets here, like the sensors: what was added and removed counts.
+                to is JsonArray && from is JsonArray && now is JsonArray -> merged[key] = JsonArray(now.filter { it in to || it !in from } + to.filter { it !in from && it !in now })
+                else -> merged[key] = to
+            }
+        }
+        return JsonObject(merged)
+    }
+    fun json(value: T) = encodeToJsonElement(type, value) as JsonObject
+    return decodeFromJsonElement(type, merge(json(current), json(base), json(new)))
 }
 
 object ControlFile {

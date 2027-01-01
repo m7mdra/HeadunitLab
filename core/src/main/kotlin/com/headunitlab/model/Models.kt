@@ -104,6 +104,19 @@ data class HeadunitProfile(
     val transport: Transport = Transport.ADB,
     val display: DisplayMode = DisplayMode.WINDOW,
 ) {
+    val isValid: Boolean get() = id.isNotBlank() && name.isNotBlank() && preferredLocalPort in 1024..65535 && remotePort in 1..65535
+
+    /** One line for lists and pickers. */
+    fun summary(): String {
+        val parts = listOfNotNull(
+            configPath.substringAfterLast('/').substringAfterLast('\\').ifBlank { null },
+            dhu.resolution, dhu.dpi?.let { "${it}dpi" }, dhu.inputMode?.takeIf { it != "default" },
+            "cluster".takeIf { dhu.instrumentCluster == true || dhu.navCluster == true || dhu.phoneCluster == true },
+            "${dhu.sensors.size} sensors".takeIf { dhu.sensors.isNotEmpty() },
+        )
+        return parts.joinToString(" · ").ifBlank { "DHU defaults" }
+    }
+
     companion object {
         const val DEFAULT_HU_PORT = 5277
         const val DEFAULT_ARGS_TEMPLATE = "--adb={port} -c {config}"
@@ -154,6 +167,7 @@ data class AppSettings(
     val customOpenAndroidAutoCommand: String = "",
 ) {
     companion object {
+        val POLL_INTERVAL_MS = 500L..60_000L
         const val DEFAULT_MIRROR_ARGS = "-s {serial} --window-title \"{name} ({serial})\" --stay-awake"
         const val AA_PACKAGE = "com.google.android.projection.gearhead"
 
@@ -185,7 +199,11 @@ data class PersistedState(
     val aliases: Map<String, String> = emptyMap(),
     /** Devices whose DHU starts automatically when connected (and restarts if it crashes). */
     val autoStart: Set<String> = emptySet(),
-)
+) {
+    /** Names of the devices assigned to a profile: the alias, or the serial without one. */
+    fun devicesUsing(profileId: String): List<String> =
+        assignments.filterValues { it == profileId }.keys.map { aliases[it] ?: it }
+}
 
 /** Whether the Android Auto head unit server is listening on the device. */
 enum class ServerStatus { UNKNOWN, RUNNING, NOT_RUNNING }

@@ -66,7 +66,7 @@ fun SettingsDialog(
                 onSave(
                     settings.copy(
                         adbPath = adb.trim(), dhuPath = dhu.trim(),
-                        pollIntervalMs = poll.toLongOrNull()?.coerceIn(500, 60_000) ?: settings.pollIntervalMs,
+                        pollIntervalMs = poll.toLongOrNull()?.coerceIn(AppSettings.POLL_INTERVAL_MS) ?: settings.pollIntervalMs,
                         focusOnStart = focus, autoStopOnDisconnect = autoStop, themeMode = theme,
                         customOpenAndroidAutoCommand = openCmd.trim(),
                         tileWindows = tile,
