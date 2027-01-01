@@ -7,6 +7,10 @@ import com.headunitlab.control.ControlInfo
 import com.headunitlab.control.ControlServer
 import com.headunitlab.control.RpcException
 import com.headunitlab.control.RpcRequest
+import com.headunitlab.platform.Os
+import com.headunitlab.update.Installation
+import com.headunitlab.update.Releases
+import com.headunitlab.update.UpdateChecker
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -14,6 +18,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import java.io.PrintStream
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -29,6 +35,9 @@ class HlabTest {
         synchronized(requests) { requests += it }
         reply(it)
     }
+
+    /** No test may reach GitHub or the real installation. */
+    private fun update() = Update(Installation(File("/nowhere"), Os.LINUX, linuxApp = File("/nowhere")), releases = Releases("http://127.0.0.1:1")) { UpdateChecker(it, File("/nowhere")) { throw IOException("offline") } }
 
     private fun result(serial: String, ok: Boolean, message: String) = buildJsonObject {
         put("ok", ok)
@@ -47,7 +56,7 @@ class HlabTest {
         val out = ByteArrayOutputStream()
         val (oldOut, oldErr) = System.out to System.err
         System.setOut(PrintStream(out, true)); System.setErr(PrintStream(out, true))
-        val code = try { cli().parse(args.toList()); 0 } catch (e: CliktError) { e.message?.let(System.err::println); e.statusCode }
+        val code = try { cli(update()).parse(args.toList()); 0 } catch (e: CliktError) { e.message?.let(System.err::println); e.statusCode }
         finally { System.setOut(oldOut); System.setErr(oldErr) }
         return code to out.toString().trim()
     }

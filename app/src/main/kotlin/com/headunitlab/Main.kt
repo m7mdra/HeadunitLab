@@ -67,16 +67,17 @@ fun main(args: Array<String>) {
     }
 
     application {
+        fun quit() {
+            host.stop()
+            exitApplication()
+        }
         SessionWindows(host.engine, companion)
         val mainState = rememberWindowState(size = DpSize(820.dp, 560.dp))
         Window(
             title = "Headunit Lab",
             icon = appIcon,
             state = mainState,
-            onCloseRequest = {
-                host.stop()
-                exitApplication()
-            },
+            onCloseRequest = ::quit,
         ) {
             window.minimumSize = java.awt.Dimension(400, 360)
             val engine = host.engine
@@ -120,7 +121,7 @@ fun main(args: Array<String>) {
 
             val settings by host.engine.settings.collectAsState()
             HeadunitTheme(settings.themeMode) {
-                App(host.engine, companion)
+                App(host.engine, host.updates, companion, ::quit)
             }
         }
     }

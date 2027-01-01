@@ -6,6 +6,8 @@ import com.headunitlab.engine.LogBuffer
 import com.headunitlab.engine.TargetException
 import com.headunitlab.model.DeviceRow
 import com.headunitlab.model.SessionStatus
+import com.headunitlab.update.Releases
+import com.headunitlab.update.UpdateChecker
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -28,11 +30,11 @@ import kotlinx.serialization.json.putJsonArray
  * Maps control-API methods onto the engine. Every method returns a JSON object; actions on one or
  * more devices return `{"results": [{"serial", "ok", "message", "warnings"}...]}`.
  */
-class EngineRpc(private val engine: DeviceManager, private val onShutdown: () -> Unit) {
+class EngineRpc(private val engine: DeviceManager, private val updates: UpdateChecker, private val onShutdown: () -> Unit) {
 
     /** Method name → one-line help (also served by the `help` method). */
     val methods = linkedMapOf(
-        "status" to "Devices, sessions, routes, mirroring",
+        "status" to "Devices, sessions, routes, mirroring, and \"update\" when a newer release is out",
         "start" to "target, [wait=true] — start DHU",
         "stop" to "target — stop DHU",
         "send" to "target, command — raw DHU console command (e.g. \"night\", \"speed 20; gear 100\")",
@@ -176,6 +178,9 @@ class EngineRpc(private val engine: DeviceManager, private val onShutdown: () ->
         put("configError", engine.configProblem)
         put("mirrorAvailable", engine.mirrorAvailable.value)
         put("config", engine.store.file.absolutePath)
+        updates.update.value?.let {
+            put("update", buildJsonObject { put("current", updates.current); put("latest", it); put("url", Releases.page(it)) })
+        }
         putJsonArray("devices") { engine.currentRows().forEach { add(row(it)) } }
     }
 

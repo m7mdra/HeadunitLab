@@ -137,6 +137,8 @@ data class AppSettings(
     val compactMainWindow: Boolean = true,
     /** Show the log pane in the main window (each session window always has its own log). */
     val showLog: Boolean = false,
+    /** Ask GitHub once a day whether a newer release is out. */
+    val checkForUpdates: Boolean = true,
     /** Extra app packages whose logcat output is shown (Android Auto is always included). */
     val logcatPackages: List<String> = emptyList(),
     /** docker CLI for the embedded display mode. Blank = auto-detect (Docker Desktop, OrbStack, PATH). */

@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 class EngineStartTest {
     private val config = File(StateStore.appDataDir(), "test-config.json").apply {
         parentFile.mkdirs()
-        writeText("""{"settings":{"adbPath":"/nowhere/adb","dockerPath":"/nowhere/docker","mirrorPath":"/nowhere/scrcpy"}}""")
+        writeText("""{"settings":{"adbPath":"/nowhere/adb","dockerPath":"/nowhere/docker","mirrorPath":"/nowhere/scrcpy","checkForUpdates":false}}""")
     }
 
     private fun hlab(vararg args: String): String {

@@ -75,6 +75,10 @@ Everything in the app is also available from the **`hlab`** command line, built 
   Profiles and Settings. The log pane is optional (Settings → "Show log in this window"); every session window has
   its own DHU / Logcat log.
 - Light / dark / system theme (Settings → Appearance).
+- **Updates**: once a day the engine asks github.com for the latest release. When there is a newer one, the window says
+  so, and `hlab` too after a command in a terminal. The app's Update button or `hlab update` installs it. Nothing is
+  downloaded before you ask for it. Turn the check off under Settings → Updates, or with
+  `"settings": {"checkForUpdates": false}` in the config file.
 
 ## Install
 Download from the [latest release](https://github.com/m7mdra/HeadunitLab/releases/latest), or use the script
@@ -97,6 +101,17 @@ anonymously.
 
 Options: `--version 1.2.0` for a specific release, `--from DIR` to install already-downloaded files. Downloads are
 checked against `SHA256SUMS` and refused if it has no entry for them. On Windows, run the `.msi`, or unzip the core and use `bin\hlab.bat`.
+
+### Update
+- `hlab update` installs the latest release of `hlab`, and of the app if it is installed. Quit the app first. An engine
+  that runs without the app is stopped, and its head units with it. An `hlab` built from source can't update itself.
+- On macOS the app updates itself: **Update…** in the notice above the device list downloads the release, then the app
+  restarts. If that fails, the old version comes back and the notice names the log.
+- On Linux the app's package needs your password: run `hlab update`, or install the new `.deb` if you don't have `hlab`.
+  On Windows, run the new `.msi`.
+
+Both install with the release's own `install.sh`, after checking the files against `SHA256SUMS`. Version 1.3.0 and older
+can't update themselves: quit the app, run `hlab engine stop`, then run the script above again.
 
 ## Requirements
 - JDK 17+ (only needed to build).
@@ -177,6 +192,7 @@ hlab discover | hlab pair 192.168.1.23:41235 123456 | hlab connect 192.168.1.23:
 hlab profiles | hlab assign pixel "Nav test" | hlab alias R58M12ABCDE pixel | hlab autostart pixel on
 hlab mirror pixel [--off] | hlab open-aa pixel
 hlab engine status | stop | run     hlab rpc help   (raw API)
+hlab update [--check]               install the latest release, or only tell if there is one
 ```
 
 **For LLM agents and scripts:** add `--json` to any command for structured output. Exit code is `1` if anything
@@ -233,6 +249,7 @@ core/  engine, no UI dependencies
   adb/       AdbClient, parsers, LogcatStream, wireless (mDNS/pair/connect)
   dhu/       DhuLauncher (stdin commands), DhuArgs, DhuIni
   route/     GPX parsing, route plan + playback
+  update/    latest release on GitHub, daily check
   model/ store/ platform/ mirror/
 app/   Compose desktop UI (device list, control panel, profile editor, dialogs); `--headless` mode
 cli/   `hlab` (Clikt), a thin client of the control API

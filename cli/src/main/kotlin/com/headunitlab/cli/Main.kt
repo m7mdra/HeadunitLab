@@ -9,6 +9,7 @@ import com.github.ajalt.clikt.core.findOrSetObject
 import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.core.requireObject
 import com.github.ajalt.clikt.core.subcommands
+import com.github.ajalt.clikt.core.terminal
 import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.arguments.multiple
 import com.github.ajalt.clikt.parameters.arguments.optional
@@ -19,9 +20,15 @@ import com.github.ajalt.clikt.parameters.options.versionOption
 import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.double
 import com.github.ajalt.clikt.parameters.types.int
+import com.headunitlab.control.ControlFile
 import com.headunitlab.control.ControlJson
 import com.headunitlab.control.EngineHost
+import com.headunitlab.control.EngineLock
 import com.headunitlab.engine.DhuCommands
+import com.headunitlab.update.Installation
+import com.headunitlab.update.Releases
+import com.headunitlab.update.UpdateChecker
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,9 +36,18 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 
 class Globals(val json: Boolean, val config: String?) {
     val engine by lazy { EngineConnection(config) }
+
+    /** Prints [error] and exits with 1. */
+    fun fail(error: String?): Nothing {
+        if (json) println(ControlJson.encodeToString(JsonElement.serializer(), buildJsonObject { put("ok", false); put("error", error) }))
+        else System.err.println("error: $error")
+        throw ProgramResult(1)
+    }
 }
 
 /** Base for commands that talk to the engine. */
@@ -49,11 +65,7 @@ abstract class EngineCommand(name: String, private val helpText: String) : Clikt
     /** Calls [method] and returns its result. Prints the error and exits 1 if the engine refuses. */
     protected fun request(method: String, params: JsonObject): JsonObject {
         val res = g.engine.call(method, params)
-        if (!res.ok) {
-            if (g.json) println(ControlJson.encodeToString(JsonElement.serializer(), buildJsonObject { put("ok", false); put("error", res.error) }))
-            else System.err.println("error: ${res.error}")
-            throw ProgramResult(1)
-        }
+        if (!res.ok) g.fail(res.error)
         return res.result as? JsonObject ?: JsonObject(emptyMap())
     }
 
@@ -258,6 +270,74 @@ class Rpc : EngineCommand("rpc", "Raw API call: hlab rpc METHOD ['{\"json\":\"pa
     }
 }
 
+/** About this `hlab` and the app next to it, so it asks GitHub itself and needs no engine. */
+class Update(
+    private val installed: Installation = Installation(),
+    /** A file of the `hlab` that is running. */
+    self: File = File(System.getProperty("java.class.path").substringBefore(File.pathSeparator)),
+    private val releases: Releases = Releases(),
+    updates: (current: String) -> UpdateChecker = { UpdateChecker(it) },
+) : CliktCommand("update") {
+    override fun help(context: Context) = "Install the latest release of hlab, and of the app if it is installed"
+    private val check by option("--check", help = "Only tell whether there is a newer release").flag()
+    private val g by requireObject<Globals>()
+
+    /** Not for one built from source, or on Windows. */
+    private val possible = installed.owns(self)
+    private val updates by lazy { updates(installed.oldest?.takeIf { possible } ?: EngineHost.VERSION) }
+
+    /** What to do when the engine's last daily check found a newer release, or null. */
+    fun notice(): String? = updates.lastKnown()?.let(::available)
+
+    private fun available(latest: String) = "Headunit Lab $latest is available (this is ${updates.current}). " +
+        if (possible) "To install it, run: hlab update" else "Download it from ${Releases.page(latest)}"
+
+    override fun run() {
+        val current = updates.current
+        val latest = attempt("Couldn't check for a new version") { runBlocking { updates.check() } }
+            ?: return done("Headunit Lab $current is up to date.", current)
+        if (check) return done(available(latest), current, latest)
+        if (!possible) g.fail("This hlab wasn't installed by install.sh and can't update itself. ${available(latest)}")
+
+        refuseOpenApp(latest)
+        if (ControlFile.live()?.mode == "headless") System.err.println("The engine stops after the update, and its running head units with it.")
+        val dir = Files.createTempDirectory("hlab-update").toFile()
+        try {
+            System.err.println("Downloading Headunit Lab $latest…")
+            attempt("Couldn't download the update") { installed.download(latest, dir, releases) }
+            refuseOpenApp(latest)
+            // The installer's own output goes to stderr, so stdout only has the result.
+            val code = ProcessBuilder(listOf("sh", "-c", "exec \"$@\" >&2", "sh") + installed.command(latest, dir)).inheritIO().start().waitFor()
+            if (code != 0) g.fail("The update to $latest didn't finish (install.sh exited with code $code).")
+        } finally {
+            dir.deleteRecursively()
+        }
+        if (ControlFile.live()?.mode == "headless") System.err.println(g.engine.stopEngine())
+        done("Updated from $current to $latest.", latest)
+    }
+
+    private fun refuseOpenApp(latest: String) {
+        if (!installed.replacesApp(latest)) return
+        when (ControlFile.live()?.mode) {
+            "gui" -> g.fail("Quit the Headunit Lab app first, then run hlab update again.")
+            // An app or engine that is still ending has no control file any more, but keeps the lock.
+            null -> EngineLock.acquire(waitMs = 5_000)?.close() ?: g.fail("The app or an engine is still ending. Run hlab update again in a moment.")
+        }
+    }
+
+    private fun <T> attempt(problem: String, block: () -> T): T =
+        try { block() } catch (e: IOException) { g.fail("$problem: ${e.message ?: e::class.simpleName}") }
+
+    /** [available] is the newer release that isn't installed yet, if there is one. */
+    private fun done(message: String, current: String, available: String? = null) = println(
+        if (!g.json) message
+        else Output.pretty(buildJsonObject {
+            put("ok", true); put("message", message); put("current", current)
+            available?.let { put("available", it); put("url", Releases.page(it)) }
+        }),
+    )
+}
+
 class Engine : CliktCommand("engine") {
     override fun help(context: Context) = "Manage the background engine: run | stop | status"
     val action by argument().choice("run", "stop", "status")
@@ -275,15 +355,20 @@ fun main(args: Array<String>) {
     // Always emit UTF-8 (engine messages contain arrows/dashes), whatever the platform default is.
     System.setOut(java.io.PrintStream(java.io.FileOutputStream(java.io.FileDescriptor.out), true, Charsets.UTF_8))
     System.setErr(java.io.PrintStream(java.io.FileOutputStream(java.io.FileDescriptor.err), true, Charsets.UTF_8))
-    cli().main(args)
+    val update = Update()
+    val hlab = cli(update)
+    hlab.main(args)
+    // One line for people after a command. Scripts and logs don't get it.
+    if ("--json" in args || "update" in args) return
+    update.notice()?.let { if (hlab.terminal.terminalInfo.outputInteractive) System.err.println("\n$it") }
 }
 
-fun cli() = Hlab().subcommands(
+fun cli(update: Update = Update()) = Hlab().subcommands(
     Status(), Start(), Stop(),
     Send(), Day(), Night(), Drive(), Park(), Speed(), GearCmd(), Fuel(), Location(), Key(), Mic(), Screenshot(),
     Route(), RouteStop(),
     Mirror(), OpenAa(), Install(), Logcat(), Logs(),
     PairCmd(), Connect(), Disconnect(), Discover(),
     Profiles(), Assign(), Alias(), AutoStart(),
-    Rpc(), Engine(),
+    Rpc(), update, Engine(),
 )

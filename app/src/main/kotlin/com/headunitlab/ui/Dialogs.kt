@@ -19,12 +19,14 @@ import com.headunitlab.model.ForwardMode
 import com.headunitlab.model.HeadunitProfile
 import com.headunitlab.model.ThemeMode
 import androidx.compose.ui.draw.clip
+import com.headunitlab.update.UpdateChecker
 import java.awt.FileDialog
 import java.awt.Frame
 
 @Composable
 fun SettingsDialog(
     settings: AppSettings,
+    updates: UpdateChecker,
     detectedAdb: String,
     detectedDhu: String,
     detectedMirror: String?,
@@ -48,6 +50,7 @@ fun SettingsDialog(
     var together by remember { mutableStateOf(settings.keepTogether) }
     var compactMain by remember { mutableStateOf(settings.compactMainWindow) }
     var showLog by remember { mutableStateOf(settings.showLog) }
+    var checkUpdates by remember { mutableStateOf(settings.checkForUpdates) }
     var logcatPkgs by remember { mutableStateOf(settings.logcatPackages.joinToString(", ")) }
     var mirrorPath by remember { mutableStateOf(settings.mirrorPath) }
     var dockerPath by remember { mutableStateOf(settings.dockerPath) }
@@ -71,6 +74,7 @@ fun SettingsDialog(
                         keepTogether = together,
                         compactMainWindow = compactMain,
                         showLog = showLog,
+                        checkForUpdates = checkUpdates,
                         logcatPackages = logcatPkgs.split(',', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() },
                         mirrorPath = mirrorPath.trim(),
                         dockerPath = dockerPath.trim(),
@@ -120,6 +124,10 @@ fun SettingsDialog(
                         ) { Text(m.name.lowercase().replaceFirstChar(Char::uppercase)) }
                     }
                 }
+                Spacer(Modifier.height(4.dp))
+                SectionTitle("Updates")
+                LabeledSwitch("Check for a new version once a day (asks github.com)", checkUpdates) { checkUpdates = it }
+                CheckForUpdate(updates)
                 Spacer(Modifier.height(4.dp))
                 SectionTitle("Tools")
                 PathField("adb path", adb, { adb = it }, "Auto: $detectedAdb")
