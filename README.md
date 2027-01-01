@@ -75,6 +75,9 @@ Everything in the app is also available from the **`hlab`** command line, built 
   Profiles and Settings. The log pane is optional (Settings → "Show log in this window"); every session window has
   its own DHU / Logcat log.
 - Light / dark / system theme (Settings → Appearance).
+- **Update check**: once a day the engine asks github.com for the latest release. A newer one shows up in the window
+  and in `hlab status`, with the command that installs it; nothing is downloaded or installed by itself. Turn it off
+  under Settings → Updates, or with `"settings": {"checkForUpdates": false}` in the config file.
 
 ## Install
 Download from the [latest release](https://github.com/m7mdra/HeadunitLab/releases/latest), or use the script
@@ -97,6 +100,9 @@ anonymously.
 
 Options: `--version 1.2.0` for a specific release, `--from DIR` to install already-downloaded files. Downloads are
 checked against `SHA256SUMS` and refused if it has no entry for them. On Windows, run the `.msi`, or unzip the core and use `bin\hlab.bat`.
+
+To update, quit the app, run `hlab engine stop`, then run the script again. `hlab update` tells whether there is a newer
+release and prints the command.
 
 ## Requirements
 - JDK 17+ (only needed to build).
@@ -177,6 +183,7 @@ hlab discover | hlab pair 192.168.1.23:41235 123456 | hlab connect 192.168.1.23:
 hlab profiles | hlab assign pixel "Nav test" | hlab alias R58M12ABCDE pixel | hlab autostart pixel on
 hlab mirror pixel [--off] | hlab open-aa pixel
 hlab engine status | stop | run     hlab rpc help   (raw API)
+hlab update                         is a newer release out, and how to install it
 ```
 
 **For LLM agents and scripts:** add `--json` to any command for structured output. Exit code is `1` if anything
@@ -233,6 +240,7 @@ core/  engine, no UI dependencies
   adb/       AdbClient, parsers, LogcatStream, wireless (mDNS/pair/connect)
   dhu/       DhuLauncher (stdin commands), DhuArgs, DhuIni
   route/     GPX parsing, route plan + playback
+  update/    latest release on GitHub, daily check
   model/ store/ platform/ mirror/
 app/   Compose desktop UI (device list, control panel, profile editor, dialogs); `--headless` mode
 cli/   `hlab` (Clikt), a thin client of the control API

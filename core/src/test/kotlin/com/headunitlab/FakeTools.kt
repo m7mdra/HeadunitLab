@@ -32,7 +32,7 @@ class FakeTools(vararg serials: String) : AutoCloseable {
             adbPath = File(dir, "adb").path, dhuPath = File(dir, "dhu").path,
             dockerPath = state.settings.dockerPath.ifBlank { File(dir, "no-docker").path },
             mirrorPath = state.settings.mirrorPath.ifBlank { File(dir, "no-scrcpy").path },
-            pollIntervalMs = 500, focusOnStart = false,
+            pollIntervalMs = 500, focusOnStart = false, checkForUpdates = false,
         )
         val store = StateStore(File(dir, "state-${engines.size}.json")).also { it.save(state.copy(settings = settings)) }
         return DeviceManager(store, dataDir = File(dir, "data")).also { engines += it }

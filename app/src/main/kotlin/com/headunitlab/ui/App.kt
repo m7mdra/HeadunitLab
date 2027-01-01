@@ -13,14 +13,17 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import com.headunitlab.engine.DeviceManager
 import com.headunitlab.engine.LogBuffer
 import com.headunitlab.model.SessionStatus
 import com.headunitlab.ui.theme.HeadunitTheme
+import com.headunitlab.ui.theme.Tone
+import com.headunitlab.update.UpdateChecker
 
 @Composable
-fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
+fun App(manager: DeviceManager, updates: UpdateChecker, companion: CompanionState = CompanionState()) {
     val rows by manager.rows.collectAsState()
     val profiles by manager.profiles.collectAsState()
     val settings by manager.settings.collectAsState()
@@ -76,6 +79,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
             AnimatedVisibility(adbError != null) {
                 adbError?.let { ErrorBanner(it, action = "Set adb path") { showSettings = true } }
             }
+            UpdateBanner(updates)
 
             val selectedRow = rows.firstOrNull { it.device.serial == selectedSerial }
             Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -141,6 +145,7 @@ fun App(manager: DeviceManager, companion: CompanionState = CompanionState()) {
     if (showSettings) {
         SettingsDialog(
             settings = settings,
+            updates = updates,
             detectedAdb = manager.resolvedAdbPath(),
             detectedDhu = manager.resolvedDhuPath(),
             detectedMirror = manager.resolvedMirrorPath(),
@@ -217,23 +222,32 @@ private fun AppMenu(onProfiles: () -> Unit, onSettings: () -> Unit) {
 }
 
 @Composable
-private fun ErrorBanner(message: String, action: String, onAction: () -> Unit) {
-    val danger = HeadunitTheme.status.danger
-    Row(
-        Modifier
-            .padding(horizontal = 20.dp, vertical = 4.dp)
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .background(danger.bg)
-            .border(1.dp, danger.fg.copy(alpha = 0.25f), MaterialTheme.shapes.medium)
-            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Default.ErrorOutline, null, tint = danger.fg, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(10.dp))
-        Text(message, Modifier.weight(1f), color = danger.fg, style = MaterialTheme.typography.bodyMedium)
-        TextButton(onClick = onAction, colors = ButtonDefaults.textButtonColors(contentColor = danger.fg)) {
-            Text(action)
+private fun ErrorBanner(message: String, action: String, onAction: () -> Unit) =
+    Banner(message, HeadunitTheme.status.danger, Icons.Default.ErrorOutline) { BannerButton(action, onAction) }
+
+/** A one-line notice across the window. The color of [tone] also applies to each [BannerButton] in [actions]. */
+@Composable
+internal fun Banner(message: String, tone: Tone, icon: ImageVector, actions: @Composable RowScope.() -> Unit) {
+    CompositionLocalProvider(LocalContentColor provides tone.fg) {
+        Row(
+            Modifier
+                .padding(horizontal = 20.dp, vertical = 4.dp)
+                .fillMaxWidth()
+                .clip(MaterialTheme.shapes.medium)
+                .background(tone.bg)
+                .border(1.dp, tone.fg.copy(alpha = 0.25f), MaterialTheme.shapes.medium)
+                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            actions()
         }
     }
+}
+
+@Composable
+internal fun BannerButton(text: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalContentColor.current)) { Text(text) }
 }

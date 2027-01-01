@@ -3,6 +3,13 @@ package com.headunitlab.control
 import com.headunitlab.control.EngineLock.Next
 import com.headunitlab.engine.DeviceManager
 import com.headunitlab.store.StateStore
+import com.headunitlab.update.UpdateChecker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -14,7 +21,9 @@ class EngineHost(
     private val mode: String,
     private val lock: EngineLock,
     private val version: String = VERSION,
+    val updates: UpdateChecker = UpdateChecker(version),
 ) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val token = ControlFile.newToken()
     private val stopped = CountDownLatch(1)
     private val pid = ProcessHandle.current().pid()
@@ -25,7 +34,8 @@ class EngineHost(
 
     fun start(): EngineHost {
         engine.startPolling()
-        val rpc = EngineRpc(engine) {
+        scope.launch { updates.run(engine.settings.map { it.checkForUpdates }) { engine.log(DeviceManager.GLOBAL_LOG, it) } }
+        val rpc = EngineRpc(engine, updates) {
             // Reply first, then stop on another thread.
             Thread { Thread.sleep(200); onShutdownRequest() }.start()
         }
@@ -39,6 +49,7 @@ class EngineHost(
     @Synchronized
     fun stop() {
         if (stopped.count == 0L) return
+        scope.cancel()
         server?.stop(); server = null
         ControlFile.deleteIfOwned(pid)
         runCatching { engine.shutdown() }

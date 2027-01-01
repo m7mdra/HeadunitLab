@@ -22,6 +22,9 @@ import com.github.ajalt.clikt.parameters.types.int
 import com.headunitlab.control.ControlJson
 import com.headunitlab.control.EngineHost
 import com.headunitlab.engine.DhuCommands
+import com.headunitlab.update.Releases
+import com.headunitlab.update.UpdateChecker
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -29,6 +32,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.io.File
+import java.io.IOException
 
 class Globals(val json: Boolean, val config: String?) {
     val engine by lazy { EngineConnection(config) }
@@ -258,6 +262,26 @@ class Rpc : EngineCommand("rpc", "Raw API call: hlab rpc METHOD ['{\"json\":\"pa
     }
 }
 
+/** Asks GitHub itself: it is about this `hlab`, which can differ from the version of a running engine. */
+class Update(private val updates: UpdateChecker = UpdateChecker()) : CliktCommand("update") {
+    override fun help(context: Context) = "Check for a newer release and show how to install it"
+    private val g by requireObject<Globals>()
+    override fun run() {
+        val newer = try {
+            runBlocking { updates.check() }
+        } catch (e: IOException) {
+            val error = "Couldn't check for a new version: ${e.message ?: e::class.simpleName}"
+            if (g.json) println(Output.pretty(buildJsonObject { put("ok", false); put("error", error) })) else System.err.println("error: $error")
+            throw ProgramResult(1)
+        }
+        val command = newer?.let { Releases.installCommand("--core") }
+        if (g.json) println(Output.pretty(buildJsonObject {
+            put("current", updates.current); put("latest", newer ?: updates.current); put("available", newer != null)
+            if (newer != null) { put("url", Releases.page(newer)); put("install", command) }
+        })) else Output.update(updates.current, newer, command)
+    }
+}
+
 class Engine : CliktCommand("engine") {
     override fun help(context: Context) = "Manage the background engine: run | stop | status"
     val action by argument().choice("run", "stop", "status")
@@ -278,12 +302,12 @@ fun main(args: Array<String>) {
     cli().main(args)
 }
 
-fun cli() = Hlab().subcommands(
+fun cli(updates: UpdateChecker = UpdateChecker()) = Hlab().subcommands(
     Status(), Start(), Stop(),
     Send(), Day(), Night(), Drive(), Park(), Speed(), GearCmd(), Fuel(), Location(), Key(), Mic(), Screenshot(),
     Route(), RouteStop(),
     Mirror(), OpenAa(), Install(), Logcat(), Logs(),
     PairCmd(), Connect(), Disconnect(), Discover(),
     Profiles(), Assign(), Alias(), AutoStart(),
-    Rpc(), Engine(),
+    Rpc(), Update(updates), Engine(),
 )

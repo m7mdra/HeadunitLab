@@ -120,7 +120,7 @@ fun main(args: Array<String>) {
 
             val settings by host.engine.settings.collectAsState()
             HeadunitTheme(settings.themeMode) {
-                App(host.engine, companion)
+                App(host.engine, host.updates, companion)
             }
         }
     }
