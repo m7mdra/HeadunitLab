@@ -15,7 +15,12 @@ dependencies {
 application {
     applicationName = "hlab"
     mainClass.set("com.headunitlab.cli.MainKt")
+    // The terminal library calls native code, which Java 24 and newer otherwise warn about on every start.
+    applicationDefaultJvmArgs = listOf("--enable-native-access=ALL-UNNAMED")
 }
+
+// With native access allowed the terminal library prefers this backend, which crashes on Java 21. JNA works on all.
+configurations.runtimeClasspath { exclude("com.github.ajalt.mordant", "mordant-jvm-ffm") }
 
 // "Core" download: the engine (headless) + the hlab CLI, no GUI. Needs Java 17+.
 distributions {

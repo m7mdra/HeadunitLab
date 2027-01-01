@@ -37,7 +37,7 @@ class HlabTest {
     }
 
     /** No test may reach GitHub or the real installation. */
-    private fun update() = Update(Installation(File("/nowhere"), Os.LINUX, linuxApp = File("/nowhere")), UpdateChecker("1.3.0", File("/nowhere")) { throw IOException("offline") }, Releases("http://127.0.0.1:1"))
+    private fun update() = Update(Installation(File("/nowhere"), Os.LINUX, linuxApp = File("/nowhere")), releases = Releases("http://127.0.0.1:1")) { UpdateChecker(it, File("/nowhere")) { throw IOException("offline") } }
 
     private fun result(serial: String, ok: Boolean, message: String) = buildJsonObject {
         put("ok", ok)

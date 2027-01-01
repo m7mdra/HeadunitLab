@@ -2,6 +2,7 @@ package com.headunitlab.update
 
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -9,10 +10,14 @@ import java.net.http.HttpResponse
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.HexFormat
+import java.util.Timer
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.timer
 
 /** The published releases on GitHub, or wherever [repo] points. */
-class Releases(private val repo: String = REPO) {
-    private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(10)).build()
+class Releases(private val repo: String = REPO, private val stallMs: Long = 30_000) {
+    private val http by lazy { HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(10)).build() }
 
     /**
      * The version of the latest release, read from where GitHub redirects to. Unlike its API this has no hourly limit
@@ -51,16 +56,34 @@ class Releases(private val repo: String = REPO) {
         response.body().use { body ->
             if (response.statusCode() != 200) throw IOException("${target.name}: HTTP ${response.statusCode()}")
             val size = response.headers().firstValueAsLong("Content-Length").orElse(0)
-            target.outputStream().use { out ->
-                val buffer = ByteArray(1 shl 16)
-                var read = 0L
-                while (true) {
-                    val n = body.read(buffer).takeIf { it >= 0 } ?: break
-                    out.write(buffer, 0, n)
-                    read += n
-                    if (size > 0) onProgress(read, size)
+            val read = AtomicLong()
+            val stalled = AtomicBoolean()
+            val timer = closeWhenStalled(body, read, stalled)
+            try {
+                target.outputStream().use { out ->
+                    val buffer = ByteArray(1 shl 16)
+                    while (true) {
+                        val n = body.read(buffer).takeIf { it >= 0 } ?: break
+                        out.write(buffer, 0, n)
+                        read.addAndGet(n.toLong())
+                        if (size > 0) onProgress(read.get(), size)
+                    }
                 }
+            } catch (e: IOException) {
+                throw if (stalled.get()) IOException("the connection stopped sending data") else e
+            } finally {
+                timer.cancel()
             }
+        }
+    }
+
+    /** A connection that went silent would otherwise be waited for without end. */
+    private fun closeWhenStalled(body: InputStream, read: AtomicLong, stalled: AtomicBoolean): Timer {
+        var before = -1L
+        return timer("download", daemon = true, initialDelay = stallMs, period = stallMs) {
+            val now = read.get()
+            if (now == before) { stalled.set(true); body.close(); cancel() }
+            before = now
         }
     }
 
@@ -83,9 +106,6 @@ class Releases(private val repo: String = REPO) {
         private val SUM = Regex("([0-9a-fA-F]{64}) [ *]([\\w.-]+)")
 
         fun page(version: String) = "$REPO/releases/tag/v$version"
-
-        /** Installs the app in a terminal, for Linux users who don't have `hlab`. */
-        const val INSTALL_APP = "curl -fsSL $REPO/releases/latest/download/install.sh | sh -s -- --gui"
 
         /** Whether [version] comes after [other]. Anything but MAJOR.MINOR.PATCH, such as "dev", never does. */
         fun isNewer(version: String, other: String): Boolean {

@@ -63,12 +63,12 @@ class UpdateCommandTest {
         ControlFile.write(ControlInfo(engine.port, "t", ProcessHandle.current().pid(), mode, "1.3.0", "x"))
     }
 
+    private fun update(self: File) =
+        Update(Installation(home, Os.LINUX, linuxApp = app), self, Releases("http://127.0.0.1:${github.address.port}")) { UpdateChecker(it, File(home, "data")) { latest } }
+
     /** Exit code, stdout and stderr. */
     private fun hlab(vararg args: String, self: File = this.self): Triple<Int, String, String> {
-        val update = Update(
-            Installation(home, Os.LINUX, linuxApp = app), UpdateChecker("1.3.0", File(home, "data")) { latest },
-            Releases("http://127.0.0.1:${github.address.port}"), self,
-        )
+        val update = update(self)
         val (out, err) = ByteArrayOutputStream() to ByteArrayOutputStream()
         val (oldOut, oldErr) = System.out to System.err
         System.setOut(PrintStream(out, true)); System.setErr(PrintStream(err, true))
@@ -79,8 +79,9 @@ class UpdateCommandTest {
     @Test
     fun installsANewerReleaseAndStopsTheOldEngine() {
         live("headless")
-        val (code, out, _) = hlab("update")
+        val (code, out, err) = hlab("update")
         assertEquals(0 to "Updated from 1.3.0 to 1.4.0.", code to out)
+        assertTrue(err.startsWith("The engine stops after the update, and its running head units with it."), err)
         val (what, _, from, _, prefix) = calls.readText().trim().split(' ')
         assertEquals(listOf("--core", core.parent), listOf(what, prefix))
         assertFalse(File(from).exists(), "the download is removed")
@@ -126,9 +127,20 @@ class UpdateCommandTest {
 
     @Test
     fun anHlabThatInstallShDidNotInstallPointsToTheReleasePage() {
+        latest = "99.0.0"
         val (code, _, err) = hlab("update", self = File(home, "project/cli.jar"))
         assertEquals(1, code)
-        assertTrue("/releases/tag/v1.4.0" in err, err)
+        assertTrue("/releases/tag/v99.0.0" in err, err)
         assertFalse(calls.exists())
+    }
+
+    @Test
+    fun theNoticeOnlyNamesACommandThatWorks() {
+        assertEquals(null, update(self).notice())
+        File(home, "data").mkdirs()
+        File(home, "data/latest-release").writeText("99.0.0")
+        assertEquals("Headunit Lab 99.0.0 is available (this is 1.3.0). To install it, run: hlab update", update(self).notice())
+        val other = update(File(home, "project/cli.jar")).notice()!!
+        assertTrue("hlab update" !in other && "/releases/tag/v99.0.0" in other, other)
     }
 }

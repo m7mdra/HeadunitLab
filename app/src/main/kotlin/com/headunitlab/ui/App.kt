@@ -20,12 +20,13 @@ import com.headunitlab.engine.DeviceManager
 import com.headunitlab.engine.LogBuffer
 import com.headunitlab.model.SessionStatus
 import com.headunitlab.ui.theme.HeadunitTheme
+import com.headunitlab.store.StateStore
 import com.headunitlab.ui.theme.Tone
 import com.headunitlab.update.UpdateChecker
 
 @Composable
 fun App(manager: DeviceManager, updates: UpdateChecker, companion: CompanionState = CompanionState(), quit: () -> Unit) {
-    val appUpdate = remember { AppUpdate() }
+    val appUpdate = remember { AppUpdate(manager.store.file.takeIf { manager.store.source != StateStore.Source.DEFAULT }) }
     val rows by manager.rows.collectAsState()
     val profiles by manager.profiles.collectAsState()
     val settings by manager.settings.collectAsState()

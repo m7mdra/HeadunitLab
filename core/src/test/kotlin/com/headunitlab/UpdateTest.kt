@@ -16,7 +16,10 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.time.Duration
 import java.util.HexFormat
+import java.util.concurrent.CountDownLatch
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -96,6 +99,27 @@ class ReleasesTest {
     }
 }
 
+class StalledDownloadTest {
+    @Test
+    fun aDownloadThatStopsIsGivenUp() {
+        val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+        val release = CountDownLatch(1)
+        server.createContext("/") { ex ->
+            ex.sendResponseHeaders(200, 1000)
+            ex.responseBody.write(ByteArray(10)); ex.responseBody.flush()
+            release.await()
+        }
+        server.start()
+        try {
+            val releases = Releases("http://127.0.0.1:${server.address.port}", stallMs = 200)
+            assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+                val e = assertFailsWith<IOException> { releases.download("1.4.0", Files.createTempDirectory("hlab-download").toFile()) { true } }
+                assertEquals("the connection stopped sending data", e.message)
+            }
+        } finally { release.countDown(); server.stop(0) }
+    }
+}
+
 class InstallationTest {
     private val home = Files.createTempDirectory("hlab-home").toRealPath().toFile()
     private val applications = File(home, "apps").apply { mkdirs() }
@@ -108,30 +132,55 @@ class InstallationTest {
         Files.createSymbolicLink(link.toPath(), hlab.toPath())
     }
 
+    private fun installApp(version: String?) {
+        val cfg = File(applications, "Headunit Lab.app/Contents/app/Headunit Lab.cfg").apply { parentFile.mkdirs() }
+        if (version != null) cfg.writeText("[JavaOptions]\njava-options=-Djpackage.app-version=$version\n")
+    }
+
     @Test
     fun updatesWhatIsInstalled() {
         val dir = File("/d")
-        File(applications, "Headunit Lab.app").mkdirs()
-        assertEquals(listOf("sh", "/d/install.sh", "--gui", "--from", "/d"), installation(Os.MAC).command(dir))
+        installApp("1.3.0")
+        assertEquals(listOf("sh", "/d/install.sh", "--gui", "--from", "/d"), installation(Os.MAC).command("1.4.0", dir))
         installCore()
-        assertEquals(listOf("sh", "/d/install.sh", "--all", "--from", "/d", "--prefix", "$home/share"), installation(Os.MAC).command(dir))
+        assertEquals(listOf("sh", "/d/install.sh", "--all", "--from", "/d", "--prefix", "$home/share"), installation(Os.MAC).command("1.4.0", dir))
         assertNull(installation(Os.LINUX).app)
-        assertEquals("--core", installation(Os.LINUX).command(dir)[2])
+        assertEquals("--core", installation(Os.LINUX).command("1.4.0", dir)[2])
+    }
+
+    @Test
+    fun onlyReplacesWhatIsOlder() {
+        installCore()
+        for ((version, what) in listOf("1.3.0" to "--all", "1.4.0" to "--core", "1.4.7" to "--core", null to "--all")) {
+            applications.deleteRecursively()
+            installApp(version)
+            assertEquals(what, installation(Os.MAC).command("1.4.0", File("/d"))[2], "app $version")
+            assertEquals(what == "--all", installation(Os.MAC).replacesApp("1.4.0"))
+        }
     }
 
     @Test
     fun theOldestCountsWhenOnlyOneWasUpdated() {
-        assertEquals("1.4.0", installation(Os.MAC).oldest("1.4.0"))
-        File(applications, "Headunit Lab.app/Contents/app/Headunit Lab.cfg").apply { parentFile.mkdirs() }
-            .writeText("[JavaOptions]\njava-options=-Djpackage.app-version=1.3.0\n")
-        assertEquals("1.3.0", installation(Os.MAC).oldest("1.4.0"))
-        assertEquals("1.2.0", installation(Os.MAC).oldest("1.2.0"))
+        assertNull(installation(Os.MAC).oldest)
+        installCore()
+        for ((app, oldest) in listOf("1.2.0" to "1.2.0", "1.4.0" to "1.3.0", null to "1.3.0")) {
+            applications.deleteRecursively()
+            installApp(app)
+            assertEquals(oldest, installation(Os.MAC).oldest)
+        }
     }
 
     @Test
     fun anHlabFromElsewhereIsNotAnInstalledCore() {
         installCore(folder = "project/cli/build/install/hlab")
         assertNull(installation(Os.MAC).core)
+    }
+
+    @Test
+    fun knowsItsOwnFiles() {
+        installCore()
+        assertTrue(installation(Os.MAC).owns(File(home, "share/headunit-lab-core-1.3.0/lib/cli.jar")))
+        assertTrue(!installation(Os.MAC).owns(File(home, "project/cli.jar")))
     }
 
     @Test
@@ -147,8 +196,9 @@ class InstallationTest {
         File(applications, "headunit-lab").mkdirs()
         val dir = File(home, "d").apply { mkdirs() }
         val files = listOf("install.sh", "headunit-lab-core-1.4.0.zip", "headunit-lab_1.4.0_amd64.deb", "Headunit.Lab-1.4.0.dmg").associateWith { it }
-        withReleases(files) { releases, _ -> installation(Os.LINUX).download("1.4.0", dir, releases) }
-        assertEquals(files.keys - "Headunit.Lab-1.4.0.dmg" + "SHA256SUMS", dir.list()!!.toSet())
+        val more = files + ("headunit-lab_1.4.0_arm64.deb" to "x") // a later release may have more files
+        withReleases(more) { releases, _ -> installation(Os.LINUX).download("1.4.0", dir, releases) }
+        assertEquals(more.keys - "Headunit.Lab-1.4.0.dmg" + "SHA256SUMS", dir.list()!!.toSet())
         withReleases(files - "headunit-lab_1.4.0_amd64.deb") { releases, _ ->
             assertFailsWith<IOException> { installation(Os.LINUX).download("1.4.0", dir, releases) }
         }

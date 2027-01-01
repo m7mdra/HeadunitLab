@@ -75,10 +75,10 @@ Everything in the app is also available from the **`hlab`** command line, built 
   Profiles and Settings. The log pane is optional (Settings → "Show log in this window"); every session window has
   its own DHU / Logcat log.
 - Light / dark / system theme (Settings → Appearance).
-- **Updates**: once a day the engine asks github.com for the latest release. When there is a newer one, the window and
-  every `hlab` command say so, and the app's Update button or `hlab update` installs it. Nothing is downloaded before
-  you ask for it. Turn the check off under Settings → Updates, or with `"settings": {"checkForUpdates": false}` in the
-  config file.
+- **Updates**: once a day the engine asks github.com for the latest release. When there is a newer one, the window says
+  so, and `hlab` too after a command in a terminal. The app's Update button or `hlab update` installs it. Nothing is
+  downloaded before you ask for it. Turn the check off under Settings → Updates, or with
+  `"settings": {"checkForUpdates": false}` in the config file.
 
 ## Install
 Download from the [latest release](https://github.com/m7mdra/HeadunitLab/releases/latest), or use the script
@@ -104,10 +104,11 @@ checked against `SHA256SUMS` and refused if it has no entry for them. On Windows
 
 ### Update
 - `hlab update` installs the latest release of `hlab`, and of the app if it is installed. Quit the app first. An engine
-  that runs without the app is stopped, and its head units with it.
+  that runs without the app is stopped, and its head units with it. An `hlab` built from source can't update itself.
 - On macOS the app updates itself: **Update…** in the notice above the device list downloads the release, then the app
-  restarts. If the old version comes back, `update.log` in the app data folder says why.
-- On Linux the app's package needs your password, so the app shows the command to run. On Windows, run the new `.msi`.
+  restarts. If that fails, the old version comes back and the notice names the log.
+- On Linux the app's package needs your password: run `hlab update`, or install the new `.deb` if you don't have `hlab`.
+  On Windows, run the new `.msi`.
 
 Both install with the release's own `install.sh`, after checking the files against `SHA256SUMS`. Version 1.3.0 and older
 can't update themselves: quit the app, run `hlab engine stop`, then run the script above again.

@@ -14,21 +14,27 @@ import java.nio.file.Files
  * one opens. Linux needs a password for its package and Windows has no install.sh, so there it isn't [possible].
  */
 class AppUpdate(
+    /** Opened again with this config file; null for the default one. */
+    private val config: File?,
     private val installation: Installation = Installation(),
     private val releases: Releases = Releases(),
-    private val runningApp: File? = System.getProperty("jpackage.app-path")?.let(::File),
+    runningApp: File? = System.getProperty("jpackage.app-path")?.let(::File),
     os: Os = currentOs,
-    private val log: File = File(StateStore.appDataDir(), "update.log"),
+    private val logs: File = StateStore.appDataDir(),
 ) {
-    /** Whether the running app is the one that install.sh replaces. */
-    val possible: Boolean = os == Os.MAC && installation.app != null && runningApp?.canonicalFile?.startsWith(installation.app!!.canonicalFile) == true
+    /** Whether install.sh replaces the running app, and not a copy somewhere else. */
+    private val installed = installation.app?.let { runningApp?.canonicalFile?.startsWith(it.canonicalFile) } == true
 
-    /** What to run in a terminal where the app can't update itself; null on Windows. */
-    val command: String? = when {
-        os == Os.WINDOWS -> null
-        installation.core != null -> "hlab update"
-        else -> Releases.INSTALL_APP
-    }
+    val possible: Boolean = installed && os == Os.MAC
+
+    /** Whether `hlab update` updates the running app. */
+    val withHlab: Boolean = installed && installation.core != null
+
+    /** The installer's output. It only stays when the update to [version] failed. */
+    private fun log(version: String) = File(logs, "update-$version.log")
+
+    /** Where the update to [version] says why it failed, or null. */
+    fun failure(version: String): File? = log(version).takeIf { possible && it.exists() }
 
     /** Returns the folder with the downloaded files. */
     @Throws(IOException::class)
@@ -42,10 +48,11 @@ class AppUpdate(
         }
     }
 
-    /** Leaves a process behind that waits for [pid] to end, installs what is in [dir] and opens the app, new or old. */
-    fun installAfterExit(dir: File, pid: Long = ProcessHandle.current().pid(), opener: String = "open"): Process {
-        log.parentFile.mkdirs()
-        val args = listOf("$pid", dir.path, opener, installation.app!!.path, log.path) + installation.command(dir)
+    /** Leaves a process behind that waits for [pid] to end, installs [version] from [dir] and opens the app, new or old. */
+    fun installAfterExit(version: String, dir: File, pid: Long = ProcessHandle.current().pid(), opener: String = "open"): Process {
+        logs.mkdirs()
+        logs.listFiles { f -> f.name.startsWith("update-") && f.name.endsWith(".log") }?.forEach { it.delete() }
+        val args = listOf("$pid", dir.path, opener, installation.app!!.path, log(version).path, config?.absolutePath.orEmpty()) + installation.command(version, dir)
         return ProcessBuilder(listOf("sh", "-c", SWAP, "sh") + args)
             .redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start()
     }
@@ -53,12 +60,12 @@ class AppUpdate(
     private companion object {
         val SWAP = listOf(
             "trap '' HUP",
-            "pid=\$1 dir=\$2 opener=\$3 app=\$4 log=\$5",
-            "shift 5",
+            "pid=\$1 dir=\$2 opener=\$3 app=\$4 log=\$5 config=\$6",
+            "shift 6",
             "while kill -0 \"\$pid\" 2>/dev/null; do sleep 0.3; done",
-            "\"\$@\" >\"\$log\" 2>&1",
+            "\"\$@\" >\"\$log\" 2>&1 && rm -f \"\$log\"",
             "rm -rf \"\$dir\"",
-            "\"\$opener\" \"\$app\"",
+            "if [ -n \"\$config\" ]; then \"\$opener\" \"\$app\" --args --config \"\$config\"; else \"\$opener\" \"\$app\"; fi",
         ).joinToString("\n")
     }
 }

@@ -23,6 +23,7 @@ import com.github.ajalt.clikt.parameters.types.int
 import com.headunitlab.control.ControlFile
 import com.headunitlab.control.ControlJson
 import com.headunitlab.control.EngineHost
+import com.headunitlab.control.EngineLock
 import com.headunitlab.engine.DhuCommands
 import com.headunitlab.update.Installation
 import com.headunitlab.update.Releases
@@ -272,32 +273,41 @@ class Rpc : EngineCommand("rpc", "Raw API call: hlab rpc METHOD ['{\"json\":\"pa
 /** About this `hlab` and the app next to it, so it asks GitHub itself and needs no engine. */
 class Update(
     private val installed: Installation = Installation(),
-    private val updates: UpdateChecker = UpdateChecker(installed.oldest()),
-    private val releases: Releases = Releases(),
     /** A file of the `hlab` that is running. */
-    private val self: File = File(System.getProperty("java.class.path").substringBefore(File.pathSeparator)),
+    self: File = File(System.getProperty("java.class.path").substringBefore(File.pathSeparator)),
+    private val releases: Releases = Releases(),
+    updates: (current: String) -> UpdateChecker = { UpdateChecker(it) },
 ) : CliktCommand("update") {
     override fun help(context: Context) = "Install the latest release of hlab, and of the app if it is installed"
     private val check by option("--check", help = "Only tell whether there is a newer release").flag()
     private val g by requireObject<Globals>()
 
+    /** Not for one built from source, or on Windows. */
+    private val possible = installed.owns(self)
+    private val updates by lazy { updates(installed.oldest?.takeIf { possible } ?: EngineHost.VERSION) }
+
+    /** What to do when the engine's last daily check found a newer release, or null. */
+    fun notice(): String? = updates.lastKnown()?.let(::available)
+
+    private fun available(latest: String) = "Headunit Lab $latest is available (this is ${updates.current}). " +
+        if (possible) "To install it, run: hlab update" else "Download it from ${Releases.page(latest)}"
+
     override fun run() {
         val current = updates.current
         val latest = attempt("Couldn't check for a new version") { runBlocking { updates.check() } }
             ?: return done("Headunit Lab $current is up to date.", current)
-        if (check) return done("Headunit Lab $latest is available (this is $current). To install it, run: hlab update", current, latest)
+        if (check) return done(available(latest), current, latest)
+        if (!possible) g.fail("This hlab wasn't installed by install.sh and can't update itself. ${available(latest)}")
 
-        if (installed.core?.let { self.canonicalFile.startsWith(it) } != true) {
-            g.fail("Headunit Lab $latest is available, but this hlab wasn't installed by install.sh and can't update itself. Download it from ${Releases.page(latest)}")
-        }
-        refuseOpenApp()
+        refuseOpenApp(latest)
+        if (ControlFile.live()?.mode == "headless") System.err.println("The engine stops after the update, and its running head units with it.")
         val dir = Files.createTempDirectory("hlab-update").toFile()
         try {
             System.err.println("Downloading Headunit Lab $latest…")
             attempt("Couldn't download the update") { installed.download(latest, dir, releases) }
-            refuseOpenApp()
+            refuseOpenApp(latest)
             // The installer's own output goes to stderr, so stdout only has the result.
-            val code = ProcessBuilder(listOf("sh", "-c", "exec \"$@\" >&2", "sh") + installed.command(dir)).inheritIO().start().waitFor()
+            val code = ProcessBuilder(listOf("sh", "-c", "exec \"$@\" >&2", "sh") + installed.command(latest, dir)).inheritIO().start().waitFor()
             if (code != 0) g.fail("The update to $latest didn't finish (install.sh exited with code $code).")
         } finally {
             dir.deleteRecursively()
@@ -306,8 +316,13 @@ class Update(
         done("Updated from $current to $latest.", latest)
     }
 
-    private fun refuseOpenApp() {
-        if (installed.app != null && ControlFile.live()?.mode == "gui") g.fail("Quit the Headunit Lab app first, then run hlab update again.")
+    private fun refuseOpenApp(latest: String) {
+        if (!installed.replacesApp(latest)) return
+        when (ControlFile.live()?.mode) {
+            "gui" -> g.fail("Quit the Headunit Lab app first, then run hlab update again.")
+            // An app or engine that is still ending has no control file any more, but keeps the lock.
+            null -> EngineLock.acquire(waitMs = 5_000)?.close() ?: g.fail("The app or an engine is still ending. Run hlab update again in a moment.")
+        }
     }
 
     private fun <T> attempt(problem: String, block: () -> T): T =
@@ -340,16 +355,12 @@ fun main(args: Array<String>) {
     // Always emit UTF-8 (engine messages contain arrows/dashes), whatever the platform default is.
     System.setOut(java.io.PrintStream(java.io.FileOutputStream(java.io.FileDescriptor.out), true, Charsets.UTF_8))
     System.setErr(java.io.PrintStream(java.io.FileOutputStream(java.io.FileDescriptor.err), true, Charsets.UTF_8))
-    val hlab = cli()
+    val update = Update()
+    val hlab = cli(update)
     hlab.main(args)
-    if ("--json" !in args && "update" !in args) updateNotice(hlab)
-}
-
-/** One line for people after a command, from the engine's last daily check. Scripts and logs don't get it. */
-private fun updateNotice(hlab: CliktCommand) {
-    if (!hlab.terminal.terminalInfo.outputInteractive) return
-    val updates = UpdateChecker(Installation().oldest())
-    updates.lastKnown()?.let { System.err.println("\nHeadunit Lab $it is available (this is ${updates.current}). To install it, run: hlab update") }
+    // One line for people after a command. Scripts and logs don't get it.
+    if ("--json" in args || "update" in args) return
+    update.notice()?.let { if (hlab.terminal.terminalInfo.outputInteractive) System.err.println("\n$it") }
 }
 
 fun cli(update: Update = Update()) = Hlab().subcommands(

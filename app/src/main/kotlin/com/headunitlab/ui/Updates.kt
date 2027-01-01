@@ -1,29 +1,21 @@
 package com.headunitlab.ui
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import com.headunitlab.AppUpdate
 import com.headunitlab.ui.theme.HeadunitTheme
-import com.headunitlab.ui.theme.MonoSmall
 import com.headunitlab.update.Releases
 import com.headunitlab.update.UpdateChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
-import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.io.IOException
 
@@ -34,11 +26,16 @@ fun UpdateBanner(updates: UpdateChecker, appUpdate: AppUpdate, quit: () -> Unit)
     var later by remember { mutableStateOf<String?>(null) }
     var open by remember { mutableStateOf(false) }
     val version = latest?.takeIf { it != later } ?: return
-    Banner("Headunit Lab $version is available", HeadunitTheme.status.info, Icons.Default.SystemUpdateAlt) {
+    val failure = appUpdate.failure(version)
+    Banner(
+        "Headunit Lab $version is available" + failure?.let { ", but updating to it failed. See ${it.path}" }.orEmpty(),
+        if (failure == null) HeadunitTheme.status.info else HeadunitTheme.status.warning, Icons.Default.SystemUpdateAlt,
+    ) {
         BannerButton("Update…") { open = true }
         BannerButton("Later") { later = version }
     }
-    if (open) UpdateDialog(version, updates.current, appUpdate, quit) { open = false }
+    // A newer version starts over: what is downloaded belongs to the one before.
+    if (open) key(version) { UpdateDialog(version, updates.current, appUpdate, quit) { open = false } }
 }
 
 /** Updates the app where it can do that itself; elsewhere it tells how. Closing it cancels a download. */
@@ -73,17 +70,16 @@ internal fun UpdateDialog(version: String, current: String, appUpdate: AppUpdate
                     downloaded != null -> "The app restarts to finish the update, and running head units stop."
                     progress != null -> "Downloading…"
                     appUpdate.possible -> "The app downloads the new version and restarts."
-                    appUpdate.command != null -> "Quit the app, then run this in a terminal:"
-                    else -> "Download the .msi from the release page, quit the app and run it."
+                    appUpdate.withHlab -> "Quit the app, then run hlab update in a terminal."
+                    else -> "Download the new version from the release page, quit the app and install it."
                 })
                 progress?.let { LinearProgressIndicator({ it.toFloat() }, Modifier.fillMaxWidth()) }
-                if (!appUpdate.possible) appUpdate.command?.let { CommandToCopy(it) }
                 error?.let { Text(it, color = HeadunitTheme.status.danger.fg) }
             }
         },
         confirmButton = {
             val files = downloaded
-            if (files != null) Button(onClick = { downloaded = null; appUpdate.installAfterExit(files); quit() }, shape = MaterialTheme.shapes.small) { Text("Restart now") }
+            if (files != null) Button(onClick = { downloaded = null; appUpdate.installAfterExit(version, files); quit() }, shape = MaterialTheme.shapes.small) { Text("Restart now") }
             else if (appUpdate.possible) Button(onClick = { download() }, enabled = progress == null, shape = MaterialTheme.shapes.small) { Text("Update") }
         },
         dismissButton = {
@@ -94,21 +90,6 @@ internal fun UpdateDialog(version: String, current: String, appUpdate: AppUpdate
             TextButton(onClick = onDismiss) { Text("Close") }
         },
     )
-}
-
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-private fun CommandToCopy(command: String) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-    var copied by remember { mutableStateOf(false) }
-    Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(HeadunitTheme.status.terminalBg).padding(start = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SelectionContainer(Modifier.weight(1f).padding(vertical = 10.dp)) { Text(command, style = MonoSmall, color = HeadunitTheme.status.terminalFg) }
-        TextButton(onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(StringSelection(command))); copied = true } }) { Text(if (copied) "Copied" else "Copy") }
-    }
 }
 
 /** "Check now" with its answer, for the settings. */

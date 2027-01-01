@@ -37,10 +37,11 @@ class UpdatesTest {
 
     private val home = Files.createTempDirectory("hlab-home").toRealPath().toFile()
     private val bundle = File(home, "apps/Headunit Lab.app").apply { mkdirs() }
+    private var script: (String) -> String = { it }
     private var checksum: (ByteArray) -> String = { HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(it)) }
     private val github = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
         createContext("/") { ex ->
-            val files = mapOf("install.sh" to "echo \"$*\" > '$home/calls'", "Headunit.Lab-1.4.0.dmg" to "dmg").mapValues { it.value.toByteArray() }
+            val files = mapOf("install.sh" to script("echo \"$*\" > '$home/calls'"), "Headunit.Lab-1.4.0.dmg" to "dmg").mapValues { it.value.toByteArray() }
             val sums = files.entries.joinToString("") { (name, bytes) -> "${checksum(bytes)}  $name\n" }.toByteArray()
             val body = (files + ("SHA256SUMS" to sums)).getValue(ex.requestURI.path.substringAfterLast('/'))
             ex.sendResponseHeaders(200, body.size.toLong())
@@ -48,13 +49,13 @@ class UpdatesTest {
         }
         start()
     }
-    private val log = File(home, "data/update.log")
+    private val log = File(home, "data/update-1.4.0.log")
     private var quits = 0
 
     @AfterTest fun stop() = github.stop(0)
 
-    private fun appUpdate(os: Os = Os.MAC, runningApp: File? = File(bundle, "Contents/MacOS/Headunit Lab")) = AppUpdate(
-        Installation(home, os, File(home, "apps"), linuxApp = File(home, "none")), Releases("http://127.0.0.1:${github.address.port}"), runningApp, os, log,
+    private fun appUpdate(os: Os = Os.MAC, runningApp: File? = File(bundle, "Contents/MacOS/Headunit Lab"), config: File? = null) = AppUpdate(
+        config, Installation(home, os, File(home, "apps"), linuxApp = bundle), Releases("http://127.0.0.1:${github.address.port}"), runningApp, os, log.parentFile,
     )
 
     private fun ui(content: @Composable () -> Unit, test: ComposeUiTest.() -> Unit) = runComposeUiTest {
@@ -104,12 +105,15 @@ class UpdatesTest {
 
     @Test
     fun elsewhereItTellsWhatToRun() {
-        dialog(appUpdate(Os.LINUX)) { onNodeWithText("install.sh | sh -s -- --gui", substring = true).assertExists() }
-        dialog(appUpdate(runningApp = null)) { onNodeWithText("Update").assertDoesNotExist() } // ./gradlew :app:run
-        dialog(appUpdate(Os.WINDOWS)) { onNodeWithText(".msi", substring = true).assertExists() }
+        // also ./gradlew :app:run, and an app that isn't where install.sh puts it
+        for (update in listOf(appUpdate(Os.LINUX), appUpdate(Os.WINDOWS), appUpdate(runningApp = null), appUpdate(runningApp = File(home, "elsewhere")))) dialog(update) {
+            onNodeWithText("from the release page", substring = true).assertExists()
+            onNodeWithText("Update").assertDoesNotExist()
+        }
         val hlab = File(home, "share/headunit-lab-core-1.3.0/bin/hlab").apply { parentFile.mkdirs(); writeText("") }
         Files.createSymbolicLink(File(home, ".local/bin/hlab").apply { parentFile.mkdirs() }.toPath(), hlab.toPath())
-        dialog(appUpdate(Os.LINUX)) { onNodeWithText("hlab update").assertExists() }
+        dialog(appUpdate(Os.LINUX)) { onNodeWithText("run hlab update", substring = true).assertExists() }
+        dialog(appUpdate(Os.LINUX, File(home, "elsewhere"))) { onNodeWithText("hlab update", substring = true).assertDoesNotExist() }
     }
 
     @Test
@@ -121,20 +125,39 @@ class UpdatesTest {
         onNodeWithText("/releases/tag/v1.4.0", substring = true).assertExists()
     }
 
-    @Test
-    fun theSwapWaitsForTheAppToEndAndOpensItAgain() {
-        val update = appUpdate()
+    /** Runs the swap while another process stands in for the app; returns what was opened. */
+    private fun swap(update: AppUpdate): String {
         val dir = update.download("1.4.0") {}
-        val opener = File(home, "open").apply { writeText("#!/bin/sh\necho \"$1\" > '$home/opened'\n"); setExecutable(true) }
+        val opener = File(home, "open").apply { writeText("#!/bin/sh\necho \"$*\" > '$home/opened'\n"); setExecutable(true) }
         val app = ProcessBuilder("sleep", "60").start()
-        val swap = update.installAfterExit(dir, app.pid(), opener.path)
+        val swap = update.installAfterExit("1.4.0", dir, app.pid(), opener.path)
         Thread.sleep(600)
         assertFalse(File(home, "calls").exists(), "the app is still open")
         app.destroy()
         assertTrue(swap.waitFor(10, TimeUnit.SECONDS))
-        assertEquals("--gui --from $dir", File(home, "calls").readText().trim())
-        assertEquals(bundle.path, File(home, "opened").readText().trim())
         assertFalse(dir.exists())
+        assertTrue(File(home, "calls").readText().startsWith("--gui --from $dir"))
+        return File(home, "opened").readText().trim()
+    }
+
+    @Test
+    fun theSwapWaitsForTheAppToEndAndOpensItAgain() {
+        assertEquals(bundle.path, swap(appUpdate()))
+        assertEquals(null, appUpdate().failure("1.4.0"))
+    }
+
+    @Test
+    fun theAppOpensWithTheSameConfigFile() =
+        assertEquals("${bundle.path} --args --config $home/team config.json", swap(appUpdate(config = File(home, "team config.json"))))
+
+    @Test
+    fun aFailedSwapOpensTheOldAppWhichSaysSo() {
+        script = { "$it; echo no space left; exit 1" }
+        assertEquals(bundle.path, swap(appUpdate()))
+        assertEquals("no space left", log.readText().trim())
+        runBlocking { updates.check() }
+        ui({ UpdateBanner(updates, appUpdate(), {}) }) { onNodeWithText("Headunit Lab 1.4.0 is available, but updating to it failed. See $log").assertExists() }
+        assertEquals(null, appUpdate().failure("1.5.0"), "a newer release starts over")
     }
 
     @Test
